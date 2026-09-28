@@ -1,0 +1,290 @@
+export type UserRole = 'SUPER_ADMIN' | 'COMPANY_ADMIN' | 'HR_MANAGER' | 'RECRUITER';
+export type CandidateStatus =
+  | 'APPLIED'
+  | 'SCREENING'
+  | 'ELIGIBLE'
+  | 'INVITED'
+  | 'SCHEDULED'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'COMPLETED'
+  | 'SHORTLISTED'
+  | 'HIRED'
+  | 'REJECTED';
+
+export type ExamState =
+  | 'INVITED'
+  | 'SCHEDULED'
+  | 'AUTHENTICATING'
+  | 'PRECHECK'
+  | 'READY'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'EVALUATING'
+  | 'COMPLETED'
+  | 'EXPIRED'
+  | 'CANCELLED'
+  | 'TECHNICAL_FAILURE';
+
+export type ProctoringEventType =
+  | 'NO_FACE'
+  | 'MULTIPLE_FACES'
+  | 'FACE_CHANGED'
+  | 'CAMERA_DISABLED'
+  | 'VOICE_DETECTED'
+  | 'MULTIPLE_VOICES'
+  | 'TAB_SWITCH'
+  | 'WINDOW_BLUR'
+  | 'FULLSCREEN_EXIT'
+  | 'NETWORK_DISCONNECT'
+  | 'COPY_PASTE_ATTEMPT'
+  | 'DEVTOOLS_ATTEMPT';
+
+export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export interface Company {
+  id: string;
+  name: string;
+  email: string;
+  website?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  companyId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  department?: string;
+  description?: string;
+  requirements?: string[];
+  passingScore?: number;
+  companyId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Candidate {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  status: CandidateStatus;
+  companyId: string;
+  jobId?: string;
+  jobTitle?: string;
+  resumeUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+  assignment?: AssessmentCandidate;
+}
+
+export interface StarterCode {
+  javascript: string;
+  typescript: string;
+  python: string;
+  cpp: string;
+  java: string;
+}
+
+export interface TestCase {
+  id: string;
+  questionId: string;
+  input: string;
+  expectedOutput: string;
+  hidden: boolean;
+  timeLimitMs: number;
+  memoryLimitMb: number;
+  explanation?: string;
+}
+
+export interface Question {
+  id: string;
+  title: string;
+  description: string;
+  inputFormat?: string;
+  outputFormat?: string;
+  constraints?: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  starterCode?: Partial<StarterCode>;
+  testCases: TestCase[];
+  order?: number;
+  marks: number;
+  createdAt: string;
+}
+
+export interface Assessment {
+  id: string;
+  title: string;
+  description?: string;
+  durationMinutes: number;
+  passingScore: number;
+  companyId: string;
+  jobId?: string;
+  jobTitle?: string;
+  questions: Question[];
+  rules?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssessmentCandidate {
+  id: string;
+  assessmentId: string;
+  candidateId: string;
+  candidateName?: string;
+  candidateEmail?: string;
+  assessmentTitle?: string;
+  secretCode: string;
+  secretCodeHash?: string;
+  state: ExamState;
+  scheduledAt?: string;
+  expiresAt?: string;
+  sessionId?: string;
+  totalScore?: number;
+  integrityScore?: number;
+}
+
+export interface TestCaseResult {
+  testCaseId: string;
+  input: string;
+  expectedOutput: string;
+  actualOutput: string;
+  passed: boolean;
+  hidden: boolean;
+  executionMs: number;
+  memoryMb?: number;
+  error?: string;
+}
+
+export interface CodeExecutionRequest {
+  language: string;
+  sourceCode: string;
+  input?: string;
+  testCases?: TestCase[];
+}
+
+export interface CodeExecutionResponse {
+  stdout: string;
+  stderr?: string;
+  executionMs: number;
+  memoryMb?: number;
+  testCaseResults: TestCaseResult[];
+  allPassed: boolean;
+  passedCount: number;
+  totalCount: number;
+}
+
+export interface Submission {
+  id: string;
+  sessionId: string;
+  questionId: string;
+  language: string;
+  sourceCode: string;
+  status: 'PENDING' | 'ACCEPTED' | 'WRONG_ANSWER' | 'TIME_LIMIT_EXCEEDED' | 'RUNTIME_ERROR';
+  score: number;
+  executionMs: number;
+  memoryMb: number;
+  testCaseResults: TestCaseResult[];
+  createdAt: string;
+}
+
+export interface ProctoringEvent {
+  id: string;
+  proctoringSessionId: string;
+  type: ProctoringEventType;
+  severity: Severity;
+  evidenceUrl?: string;
+  metadata?: Record<string, unknown>;
+  occurredAt: string;
+}
+
+export interface ProctoringSession {
+  id: string;
+  examSessionId: string;
+  startedAt?: string;
+  endedAt?: string;
+  trustScore: number; // 0 - 100
+  violationsCount: {
+    tabSwitches: number;
+    multipleFaces: number;
+    noFace: number;
+    audioAnomalies: number;
+    windowBlurs: number;
+    fullscreenExits: number;
+    copyPastes: number;
+  };
+  events: ProctoringEvent[];
+}
+
+export interface ExamSession {
+  id: string;
+  assignmentId: string;
+  candidateId: string;
+  candidateName: string;
+  candidateEmail: string;
+  assessmentId: string;
+  assessmentTitle: string;
+  durationMinutes: number;
+  state: ExamState;
+  hardwareChecks?: {
+    camera: boolean;
+    microphone: boolean;
+    browser: boolean;
+    networkLatencyMs: number;
+    verifiedAt: string;
+  };
+  startedAt?: string;
+  expiresAt?: string;
+  submittedAt?: string;
+  submissions: Record<string, Submission>; // questionId -> Submission
+  proctoringSession: ProctoringSession;
+  totalScore?: number;
+  maxScore?: number;
+}
+
+export interface CandidateReport {
+  candidate: Candidate;
+  job?: Job;
+  assessment: Assessment;
+  assignment: AssessmentCandidate;
+  session: ExamSession;
+  summary: {
+    finalScore: number;
+    maxScore: number;
+    percentage: number;
+    passed: boolean;
+    timeSpentMinutes: number;
+    integrityScore: number;
+    integrityRisk: 'LOW' | 'MEDIUM' | 'HIGH';
+    submissionsCount: number;
+    totalViolations: number;
+  };
+  decision?: {
+    status: 'PENDING' | 'SHORTLISTED' | 'RE_EXAM_REQUESTED' | 'REJECTED';
+    notes?: string;
+    updatedBy?: string;
+    updatedAt?: string;
+  };
+}
+
+export interface AuditLog {
+  id: string;
+  companyId?: string;
+  userId?: string;
+  userName?: string;
+  action: string;
+  entityType: string;
+  entityId?: string;
+  details?: string;
+  createdAt: string;
+}

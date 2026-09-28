@@ -1,0 +1,405 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { api } from '../lib/api';
+import { Navigation, AppMode, HRTab } from '../components/Navigation';
+import { DashboardView } from '../components/hr/DashboardView';
+import { JobsView } from '../components/hr/JobsView';
+import { CandidatesView } from '../components/hr/CandidatesView';
+import { AssessmentsView } from '../components/hr/AssessmentsView';
+import { CandidateReportView } from '../components/hr/CandidateReportView';
+import { AuditLogsView } from '../components/hr/AuditLogsView';
+import { ExamAuthView } from '../components/exam/ExamAuthView';
+import { ExamPreCheckView } from '../components/exam/ExamPreCheckView';
+import { ExamIDEView } from '../components/exam/ExamIDEView';
+import { ExamSubmittedView } from '../components/exam/ExamSubmittedView';
+import { stopAllProctoringStreams } from '../lib/proctoringEngine';
+import {
+  Job,
+  Candidate,
+  Assessment,
+  Question,
+  ExamSession,
+  CandidateReport,
+  AuditLog,
+  ProctoringEventType,
+  Severity,
+} from '@platform/shared';
+
+export default function Home() {
+  const [mode, setMode] = useState<AppMode>('HR');
+  const [hrTab, setHrTab] = useState<HRTab>('dashboard');
+  const [apiOnline, setApiOnline] = useState(true);
+
+  // HR State
+  const [stats, setStats] = useState({
+    totalCandidates: 6,
+    activeJobs: 3,
+    activeAssessments: 2,
+    completedExams: 2,
+    inProgressExams: 1,
+    invitedExams: 2,
+    averageScore: 82,
+    integrityAlertsCount: 1,
+    avgTrustScore: 92,
+  });
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const [currentReport, setCurrentReport] = useState<CandidateReport | null>(null);
+
+  // Exam State
+  const [examStep, setExamStep] = useState<'AUTH' | 'PRECHECK' | 'IDE' | 'SUBMITTED'>('AUTH');
+  const [examCode, setExamCode] = useState('CODE-AC88');
+  const [activeSession, setActiveSession] = useState<ExamSession | null>(null);
+  const [activeAssessment, setActiveAssessment] = useState<Assessment | null>(null);
+  const [activeCandidate, setActiveCandidate] = useState<Candidate | null>(null);
+
+  // Load all initial HR data
+  const loadData = useCallback(async () => {
+    try {
+      const [statsData, jobsData, candData, asmData, logsData] = await Promise.all([
+        api.getStats().catch(() => null),
+        api.getJobs().catch(() => []),
+        api.getCandidates().catch(() => []),
+        api.getAssessments().catch(() => []),
+        api.getAuditLogs().catch(() => []),
+      ]);
+
+      if (statsData) setStats(statsData);
+      if (jobsData) setJobs(jobsData);
+      if (candData) setCandidates(candData);
+      if (asmData) setAssessments(asmData);
+      if (logsData) setAuditLogs(logsData);
+      setApiOnline(true);
+    } catch {
+      setApiOnline(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    const interval = setInterval(loadData, 6000);
+    return () => clearInterval(interval);
+  }, [loadData]);
+
+  // Handle Candidate Report Selection
+  const handleSelectCandidateReport = async (candidateId: string) => {
+    try {
+      const report = await api.getCandidateReport(candidateId);
+      setCurrentReport(report);
+      setSelectedReportId(candidateId);
+      setHrTab('reports');
+    } catch (err) {
+      console.error('Failed to load candidate report:', err);
+    }
+  };
+
+  // Launch candidate exam directly from HR portal
+  const handleLaunchExamCode = async (code: string) => {
+    stopAllProctoringStreams();
+    setExamCode(code);
+    setMode('EXAM');
+    try {
+      const res = await api.authenticateExam(code);
+      setActiveSession(res.session);
+      setActiveAssessment(res.assessment);
+      setActiveCandidate(res.candidate);
+
+      if (res.session.state === 'COMPLETED') {
+        setExamStep('SUBMITTED');
+      } else if (res.session.state === 'IN_PROGRESS') {
+        setExamStep('IDE');
+      } else {
+        setExamStep('PRECHECK');
+      }
+    } catch {
+      setExamStep('AUTH');
+    }
+  };
+
+  // Candidate Exam Handlers
+  const handleAuthenticate = async (code: string) => {
+    stopAllProctoringStreams();
+    const res = await api.authenticateExam(code);
+    setActiveSession(res.session);
+    setActiveAssessment(res.assessment);
+    setActiveCandidate(res.candidate);
+
+    if (res.session.state === 'COMPLETED') {
+      setExamStep('SUBMITTED');
+    } else {
+      setExamStep('PRECHECK');
+    }
+  };
+
+  const handlePreCheckComplete = async (data: {
+    camera: boolean;
+    microphone: boolean;
+    browser: boolean;
+    latency: number;
+  }) => {
+    if (!activeSession) return;
+    await api.submitPreCheck({
+      sessionId: activeSession.id,
+      ...data,
+    });
+    const started = await api.startExam(activeSession.id);
+    setActiveSession(started);
+    setExamStep('IDE');
+  };
+
+  const handleRunCode = async (data: {
+    questionId: string;
+    language: string;
+    sourceCode: string;
+    customInput?: string;
+  }) => {
+    if (!activeSession) throw new Error('No active exam session');
+    return api.runCode({
+      sessionId: activeSession.id,
+      ...data,
+    });
+  };
+
+  const handleSubmitQuestion = async (data: {
+    questionId: string;
+    language: string;
+    sourceCode: string;
+  }) => {
+    if (!activeSession) throw new Error('No active exam session');
+    const res = await api.submitQuestionSolution({
+      sessionId: activeSession.id,
+      ...data,
+    });
+    setActiveSession((prev) => (prev ? { ...prev, totalScore: res.totalScore } : prev));
+    return { score: res.submission.score, evalResult: res.evalResult };
+  };
+
+  const handleFinishExam = async () => {
+    stopAllProctoringStreams();
+    if (!activeSession) return;
+    const res = await api.submitCompleteExam(activeSession.id);
+    setActiveSession(res.session);
+    setCurrentReport(res.report);
+    setExamStep('SUBMITTED');
+    loadData();
+  };
+
+  const handleEmitProctoringEvent = async (data: {
+    type: ProctoringEventType;
+    severity: Severity;
+    metadata?: Record<string, unknown>;
+  }) => {
+    if (!activeSession) return;
+    await api.emitProctoringEvent({
+      sessionId: activeSession.id,
+      ...data,
+    });
+  };
+
+  const handleResetData = async () => {
+    await api.resetData();
+    setSelectedReportId(null);
+    setCurrentReport(null);
+    setActiveSession(null);
+    setActiveAssessment(null);
+    setActiveCandidate(null);
+    setExamStep('AUTH');
+    setExamCode('CODE-AC88');
+    await loadData();
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {/* Top Navbar */}
+      <Navigation
+        mode={mode}
+        setMode={(m) => {
+          if (m === 'HR') stopAllProctoringStreams();
+          setMode(m);
+        }}
+        hrTab={hrTab}
+        setHrTab={(t) => {
+          setHrTab(t);
+          if (t !== 'reports') {
+            setSelectedReportId(null);
+          }
+        }}
+        onLaunchExamCode={handleLaunchExamCode}
+        onResetData={handleResetData}
+        apiOnline={apiOnline}
+      />
+
+      {/* Main App Body */}
+      <main style={{ flex: 1, padding: mode === 'HR' ? '28px 24px 60px' : 0 }}>
+        {mode === 'HR' ? (
+          <div style={{ maxWidth: 1440, margin: '0 auto' }}>
+            {hrTab === 'dashboard' && (
+              <DashboardView
+                stats={stats}
+                candidates={candidates}
+                onSelectCandidateReport={handleSelectCandidateReport}
+                onNavigateTab={(tab) => setHrTab(tab)}
+                onLaunchExamCode={handleLaunchExamCode}
+              />
+            )}
+
+            {hrTab === 'jobs' && (
+              <JobsView
+                jobs={jobs}
+                onCreateJob={async (j) => {
+                  await api.createJob(j);
+                  loadData();
+                }}
+                onDeleteJob={async (id) => {
+                  await api.deleteJob(id);
+                  loadData();
+                }}
+                onNavigateCandidatesForJob={() => setHrTab('candidates')}
+              />
+            )}
+
+            {hrTab === 'candidates' && (
+              <CandidatesView
+                candidates={candidates}
+                assessments={assessments}
+                jobs={jobs}
+                onCreateCandidate={async (c) => {
+                  await api.createCandidate(c);
+                  loadData();
+                }}
+                onAssignAssessment={async (asmId, cIds) => {
+                  await api.assignCandidates(asmId, cIds);
+                  loadData();
+                }}
+                onSelectCandidateReport={handleSelectCandidateReport}
+                onLaunchExamCode={handleLaunchExamCode}
+              />
+            )}
+
+            {hrTab === 'assessments' && (
+              <AssessmentsView
+                assessments={assessments}
+                jobs={jobs}
+                onCreateAssessment={async (a) => {
+                  await api.createAssessment(a);
+                  loadData();
+                }}
+                onAddQuestion={async (asmId, q) => {
+                  await api.addQuestion(asmId, q);
+                  loadData();
+                }}
+                onRemoveQuestion={async (asmId, qId) => {
+                  await api.removeQuestion(asmId, qId);
+                  loadData();
+                }}
+              />
+            )}
+
+            {hrTab === 'reports' && (
+              <div>
+                {currentReport ? (
+                  <CandidateReportView
+                    report={currentReport}
+                    onBack={() => {
+                      setSelectedReportId(null);
+                      setHrTab('candidates');
+                    }}
+                    onUpdateDecision={async (candId, decision) => {
+                      await api.updateDecision(candId, decision);
+                      loadData();
+                    }}
+                  />
+                ) : (
+                  <div className="glass-panel" style={{ padding: 40, textAlign: 'center' }}>
+                    <p style={{ color: 'var(--text-secondary)' }}>
+                      Select a completed candidate from the pipeline or dashboard to inspect their full AI proctoring report.
+                    </p>
+                    <button
+                      onClick={() => handleSelectCandidateReport('cand_3')}
+                      style={{
+                        marginTop: 16,
+                        padding: '10px 20px',
+                        borderRadius: 8,
+                        background: 'var(--accent-primary)',
+                        color: '#fff',
+                        border: 'none',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      View Liam Davis Sample Report (Clean)
+                    </button>
+                    <button
+                      onClick={() => handleSelectCandidateReport('cand_4')}
+                      style={{
+                        marginTop: 16,
+                        marginLeft: 12,
+                        padding: '10px 20px',
+                        borderRadius: 8,
+                        background: 'rgba(239, 68, 68, 0.2)',
+                        color: '#f87171',
+                        border: '1px solid rgba(239, 68, 68, 0.4)',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      View Elena Rostova Sample Report (Flagged)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hrTab === 'audit' && <AuditLogsView logs={auditLogs} />}
+          </div>
+        ) : (
+          /* Candidate Exam Portal */
+          <div>
+            {examStep === 'AUTH' && (
+              <ExamAuthView
+                onAuthenticate={handleAuthenticate}
+                initialCode={examCode}
+              />
+            )}
+
+            {examStep === 'PRECHECK' && activeSession && activeAssessment && activeCandidate && (
+              <ExamPreCheckView
+                session={activeSession}
+                assessment={activeAssessment}
+                candidate={activeCandidate}
+                onCompletePreCheck={handlePreCheckComplete}
+              />
+            )}
+
+            {examStep === 'IDE' && activeSession && activeAssessment && (
+              <ExamIDEView
+                session={activeSession}
+                assessment={activeAssessment}
+                onRunCode={handleRunCode}
+                onSubmitQuestion={handleSubmitQuestion}
+                onFinishExam={handleFinishExam}
+                onEmitProctoringEvent={handleEmitProctoringEvent}
+              />
+            )}
+
+            {examStep === 'SUBMITTED' && activeSession && (
+              <ExamSubmittedView
+                session={activeSession}
+                report={currentReport ?? undefined}
+                onViewReportAsHr={(candId) => {
+                  setMode('HR');
+                  handleSelectCandidateReport(candId);
+                }}
+                onReturnToPortal={() => setExamStep('AUTH')}
+              />
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

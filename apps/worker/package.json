@@ -1,0 +1,1 @@
+{"name":"@platform/worker","private":true,"scripts":{"dev":"tsx watch src/worker.ts","build":"tsc","typecheck":"tsc --noEmit"},"dependencies":{"bullmq":"^5.56.0","ioredis":"^5.7.0"},"devDependencies":{"tsx":"^4.20.5","typescript":"^5.9.2"}}
