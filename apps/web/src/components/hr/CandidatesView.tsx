@@ -258,7 +258,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               </button>
               <button
                 onClick={() => openInvite(chosen)}
-                style={{ ...secondaryButton, background: 'var(--accent-primary)', border: 'none', color: '#fff' }}
+                style={{ ...secondaryButton, background: 'var(--accent-fill)', border: 'none', color: 'var(--on-accent)' }}
               >
                 <Send size={14} /> Invite {chosen.length}
               </button>
@@ -755,16 +755,16 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   {inviting.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The audit log shows whether it was sent. You can also copy the code from the candidate list.
                 </p>
                 {inviting.length > FREE_EMAILS_PER_DAY && (
-                  <p role="alert" style={{ fontSize: 12, color: '#fbbf24', marginTop: 8 }}>
+                  <p role="alert" style={{ fontSize: 12, color: 'var(--text-warning)', marginTop: 8 }}>
                     Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days.
                   </p>
                 )}
               </div>
 
               {!assessments.length && (
-                <p role="alert" style={{ fontSize: 13, color: '#f87171' }}>Create an assessment first.</p>
+                <p role="alert" style={{ fontSize: 13, color: 'var(--text-danger)' }}>Create an assessment first.</p>
               )}
-              {inviteError && <p role="alert" style={{ fontSize: 13, color: '#f87171' }}>{inviteError}</p>}
+              {inviteError && <p role="alert" style={{ fontSize: 13, color: 'var(--text-danger)' }}>{inviteError}</p>}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
                 <button

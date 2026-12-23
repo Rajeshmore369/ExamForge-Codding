@@ -15,9 +15,9 @@ const field: React.CSSProperties = {
   width: '100%',
   padding: '10px 12px',
   borderRadius: 8,
-  background: '#1f2937',
+  background: 'var(--bg-input)',
   border: '1px solid var(--border-color)',
-  color: '#fff',
+  color: 'var(--text-primary)',
   fontSize: 13,
 };
 const label: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 };
@@ -63,9 +63,9 @@ export const ImportCandidatesModal: React.FC<Props> = ({ jobs, onImport, onClose
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-title"
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.75)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: 20 }}
+      style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: 20 }}
     >
-      <div className="glass-panel" style={{ width: '100%', maxWidth: 600, maxHeight: '100%', overflowY: 'auto', padding: 28, background: '#111827', color: '#f1f5f9' }}>
+      <div className="glass-panel" style={{ width: '100%', maxWidth: 600, maxHeight: '100%', overflowY: 'auto', padding: 28, background: 'var(--bg-card)', color: 'var(--text-primary)' }}>
         <h2 id="import-title" style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Add Many Candidates</h2>
         {result ? (
           <>
@@ -74,12 +74,12 @@ export const ImportCandidatesModal: React.FC<Props> = ({ jobs, onImport, onClose
               has been invited yet. Tick them in the candidate list to invite them.
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button onClick={onClose} style={{ ...button, background: 'var(--accent-primary)', border: 'none', color: '#fff' }}>Done</button>
+              <button onClick={onClose} style={{ ...button, background: 'var(--accent-fill)', border: 'none', color: 'var(--on-accent)' }}>Done</button>
             </div>
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <p style={{ fontSize: 13, color: '#94a3b8' }}>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               Copy the name, email and phone columns from Excel or Google Sheets and paste them here, or open a CSV file. The phone can be left out.
             </p>
             <div>
@@ -100,7 +100,7 @@ export const ImportCandidatesModal: React.FC<Props> = ({ jobs, onImport, onClose
                   void openFile(e.target.files?.[0]);
                   e.target.value = '';
                 }}
-                style={{ marginTop: 8, fontSize: 12, color: '#94a3b8' }}
+                style={{ marginTop: 8, fontSize: 12, color: 'var(--text-secondary)' }}
               />
             </div>
             <div>
@@ -114,12 +114,12 @@ export const ImportCandidatesModal: React.FC<Props> = ({ jobs, onImport, onClose
             </div>
 
             {text.trim() && (
-              <div role="status" style={{ fontSize: 13, color: '#94a3b8' }}>
-                <strong style={{ color: '#f1f5f9' }}>{candidates.length} ready to add.</strong>
+              <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--text-primary)' }}>{candidates.length} ready to add.</strong>
                 {candidates[0] && ` The first is ${candidates[0].name}, ${candidates[0].email}.`}
                 {repeated > 0 && ` ${repeated} repeated ${repeated === 1 ? 'line is' : 'lines are'} left out.`}
                 {problems.length > 0 && (
-                  <div style={{ color: '#fbbf24', marginTop: 8 }}>
+                  <div style={{ color: 'var(--text-warning)', marginTop: 8 }}>
                     {problems.length} {problems.length === 1 ? 'line' : 'lines'} cannot be used and will be left out:
                     <ul style={{ paddingLeft: 18, marginTop: 4 }}>
                       {problems.slice(0, 5).map((p) => (
@@ -131,15 +131,15 @@ export const ImportCandidatesModal: React.FC<Props> = ({ jobs, onImport, onClose
                 )}
               </div>
             )}
-            {tooMany && <p role="alert" style={{ fontSize: 13, color: '#f87171' }}>Add at most {MOST_AT_ONCE.toLocaleString()} at a time.</p>}
-            {error && <p role="alert" style={{ fontSize: 13, color: '#f87171' }}>{error}</p>}
+            {tooMany && <p role="alert" style={{ fontSize: 13, color: 'var(--text-danger)' }}>Add at most {MOST_AT_ONCE.toLocaleString()} at a time.</p>}
+            {error && <p role="alert" style={{ fontSize: 13, color: 'var(--text-danger)' }}>{error}</p>}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button onClick={onClose} style={{ ...button, background: 'transparent', border: '1px solid var(--border-color)', color: '#94a3b8' }}>Cancel</button>
+              <button onClick={onClose} style={{ ...button, background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>Cancel</button>
               <button
                 onClick={save}
                 disabled={saving || !candidates.length || tooMany}
-                style={{ ...button, background: 'var(--accent-primary)', border: 'none', color: '#fff', opacity: saving || !candidates.length || tooMany ? 0.5 : 1 }}
+                style={{ ...button, background: 'var(--accent-fill)', border: 'none', color: 'var(--on-accent)', opacity: saving || !candidates.length || tooMany ? 0.5 : 1 }}
               >
                 {saving ? 'Adding...' : `Add ${candidates.length} Candidates`}
               </button>

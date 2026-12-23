@@ -78,6 +78,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
   return (
     <header
+      className="site-nav"
       style={{
         borderBottom: '1px solid var(--border-color)',
         background: 'var(--bg-header)',
@@ -89,6 +90,7 @@ export const Navigation: React.FC<NavigationProps> = ({
       }}
     >
       <div
+        className="site-nav-row"
         style={{
           maxWidth: 1440,
           margin: '0 auto',
@@ -99,7 +101,7 @@ export const Navigation: React.FC<NavigationProps> = ({
         }}
       >
         {/* Brand & Mode Switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+        <div className="site-nav-brand" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div
             style={{
               display: 'flex',
@@ -123,12 +125,13 @@ export const Navigation: React.FC<NavigationProps> = ({
             >
               <ShieldCheck size={18} color="#fff" />
             </div>
-            <div>
+            <div className="site-nav-name">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontWeight: 800, fontSize: 16, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
                   Nexus<span style={{ color: 'var(--accent-primary)' }}>Proctor</span>
                 </span>
                 <span
+                  className="site-nav-extra"
                   style={{
                     fontSize: 10,
                     fontWeight: 700,
@@ -146,10 +149,11 @@ export const Navigation: React.FC<NavigationProps> = ({
             </div>
           </div>
 
-          <div style={{ height: 20, width: 1, background: 'var(--border-color)' }} />
+          <div className="site-nav-extra" style={{ height: 20, width: 1, background: 'var(--border-color)' }} />
 
           {/* Mode Switcher */}
           <div
+            className="site-nav-modes"
             style={{
               display: 'flex',
               background: 'var(--bg-input)',
@@ -202,7 +206,7 @@ export const Navigation: React.FC<NavigationProps> = ({
         </div>
 
         {/* Navigation Tabs or Quick Links */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className={`site-nav-tools ${staffName ? '' : 'site-nav-extra'}`} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {mode === 'HR' && staffName ? (
             <nav style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               {[

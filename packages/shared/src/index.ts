@@ -355,6 +355,8 @@ export interface ExamSession {
     microphone: boolean;
     browser: boolean;
     networkLatencyMs: number;
+    /** The browser said at least once that it was on a phone. Some tablets call themselves computers. */
+    phone?: boolean;
     verifiedAt: string;
   };
   /** The candidate's agreement to the camera, microphone and pictures. Exams from before this was asked have none. */

@@ -24,7 +24,7 @@ const describeProblem = (err: unknown): string => {
     case 'NotReadableError':
       return 'Another program is using your camera or microphone. Close it, then try again.';
     default:
-      return 'The camera and microphone could not be opened. Check that both are connected, then try again.';
+      return 'The camera and microphone could not be opened. Check that both are connected, then try again. If this page opened inside another app, open it in Chrome or Safari.';
   }
 };
 
@@ -139,31 +139,31 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
 
       {/* Consent */}
       <div className="glass-panel" style={{ padding: 20 }}>
-        <h2 style={{ fontSize: 15, fontWeight: 600, color: '#f1f5f9', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Camera size={16} color="#3b82f6" /> Your camera and microphone
+        <h2 style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Camera size={16} color="var(--accent-primary)" /> Your camera and microphone
         </h2>
-        <ul style={{ fontSize: 13, lineHeight: 1.5, color: '#94a3b8', paddingLeft: 18, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <ul style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-secondary)', paddingLeft: 18, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
           {PROCTORING_CONSENT.points.map((point) => (
             <li key={point}>{point}</li>
           ))}
         </ul>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: '#f1f5f9', cursor: 'pointer' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={consented}
             disabled={loading}
             onChange={(e) => setConsented(e.target.checked)}
-            style={{ width: 16, height: 16, flexShrink: 0, cursor: 'pointer', accentColor: '#2563eb' }}
+            style={{ width: 16, height: 16, flexShrink: 0, cursor: 'pointer', accentColor: 'var(--accent-primary)' }}
           />
           {PROCTORING_CONSENT.statement}
         </label>
-        <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 10 }}>
+        <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 10 }}>
           Your camera is off until you agree. If you do not agree, close this page and contact the people who invited you.
         </p>
       </div>
 
       {/* Main Pre-check Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 16 }}>
+      <div className="exam-check-grid">
         {/* Camera Live Preview & Face Positioning */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -319,6 +319,9 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
             </h4>
             <ul style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 16, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 3 }}>
               <li>Leaving this page, pasting outside text, opening developer tools or turning the camera off gives a warning. <strong>{MAX_STRIKES} warnings end the exam.</strong></li>
+              <li className="exam-touch-only">
+                <strong>On a phone:</strong> turn on Do Not Disturb, close other apps, plug in the charger, and stand the phone up so that the front camera sees your face. Answering a call, opening another app or locking the screen counts as leaving this page.
+              </li>
               <li>Your answers are saved as you go and graded when time runs out.</li>
             </ul>
 

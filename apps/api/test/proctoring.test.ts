@@ -24,10 +24,11 @@ let hr = '';
 const PASSWORD = 'test-only-password-123';
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
 
+let agent = 'test'; // The browser that requests say they come from
 async function call(path: string, body: unknown, as: string, method = 'POST') {
   const res = await fetch(BASE + path, {
     method,
-    headers: { 'Content-Type': 'application/json', Cookie: as },
+    headers: { 'Content-Type': 'application/json', Cookie: as, 'User-Agent': agent },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, body: await res.json(), cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' };
@@ -133,6 +134,29 @@ test('leaving the tab is one strike, not two', async () => {
   const exam = await begin('cand_5');
   await exam.event('WINDOW_BLUR');
   assert.equal((await exam.event('TAB_SWITCH')).body.data.strikes, 1);
+});
+
+test('an event that is sent again after a lost answer counts once', async () => {
+  const exam = await begin('cand_5');
+  const eventId = '7b0d3a52-1f0e-4a59-9c1d-2f6f3d1f0a11';
+  assert.equal((await exam.event('TAB_SWITCH', { eventId })).body.data.strikes, 1);
+  await wait(2050);
+  assert.equal((await exam.event('TAB_SWITCH', { eventId })).body.data.strikes, 1);
+  assert.equal((await exam.event('TAB_SWITCH', { eventId: 'x' })).status, 400);
+  assert.equal((await exam.event('TAB_SWITCH')).body.data.strikes, 2);
+});
+
+test('the report says when the exam was taken on a phone', async () => {
+  for (const [candidateId, browser, phone] of [
+    ['cand_1', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', true],
+    ['cand_2', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36', false],
+  ] as const) {
+    agent = browser;
+    const exam = await begin(candidateId);
+    await exam.finish();
+    assert.equal((await report(candidateId)).session.hardwareChecks.phone, phone);
+  }
+  agent = 'test';
 });
 
 test('face and voice signals never give strikes, and their effect is limited', async () => {
