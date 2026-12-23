@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-dotenv.config({ path: ['.env', '../../.env'], quiet: true });
+dotenv.config({ path: ['.env.local', '../../.env.local', '.env', '../../.env'], quiet: true });
 
 import { createHash, timingSafeEqual } from 'crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'http';

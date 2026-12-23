@@ -35,7 +35,7 @@ const GAP_LABELS: Record<MonitoringGapReason, string> = {
 interface CandidateReportViewProps {
   report: CandidateReport;
   onBack: () => void;
-  onUpdateDecision: (candidateId: string, decision: { status: string; notes?: string }) => Promise<void>;
+  onUpdateDecision: (candidateId: string, decision: { status?: string; notes?: string }) => Promise<void>;
 }
 
 export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
@@ -59,6 +59,8 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
   const submissions = report.session.submissions || {};
   const currentSubmission = submissions[selectedQuestionId];
   const currentQuestion = report.assessment.questions.find((q) => q.id === selectedQuestionId);
+
+  const deletedPictures = report.session.proctoringSession.events.filter((e) => e.evidenceDeletedAt).length;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -85,7 +87,6 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
     setSavingDecision(true);
     try {
       await onUpdateDecision(report.candidate.id, {
-        status: decisionStatus,
         notes: decisionNotes,
       });
       showToast('Interview notes saved successfully');
@@ -343,7 +344,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           <MessageSquare size={16} color="var(--accent-primary)" />
           <input
             type="text"
-            placeholder="Add reviewer notes or hiring justification..."
+            placeholder="Add reviewer notes or hiring justification. They are not sent to the candidate."
             value={decisionNotes}
             onChange={(e) => setDecisionNotes(e.target.value)}
             style={{
@@ -807,8 +808,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                   Camera Pictures
                 </h3>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Taken by the candidate's browser when a proctoring event happened. The browser can be tampered with, so treat these as signals to review and not as proof.
+                  Taken by the candidate's browser when a proctoring event happened. The browser can be tampered with, so treat these as signals to review and not as proof. Each picture is deleted 1 day after it was taken.
                 </p>
+                {deletedPictures > 0 && (
+                  <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>
+                    {deletedPictures === 1 ? '1 picture has' : `${deletedPictures} pictures have`} already been deleted. The events stay in the timeline.
+                  </p>
+                )}
               </div>
             </div>
 

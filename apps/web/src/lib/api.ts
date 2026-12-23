@@ -248,7 +248,7 @@ export const api = {
   // Reports & Audits
   getCandidateReport: (candidateId: string) =>
     request<CandidateReport>(`/reports/candidates/${candidateId}`),
-  updateDecision: (candidateId: string, decision: { status: string; notes?: string }) =>
+  updateDecision: (candidateId: string, decision: { status?: string; notes?: string }) =>
     request<any>(`/reports/candidates/${candidateId}/decision`, {
       method: 'POST',
       body: JSON.stringify(decision),

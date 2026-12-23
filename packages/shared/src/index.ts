@@ -216,6 +216,7 @@ export interface ProctoringEvent {
   severity: Severity;
   evidenceUrl?: string;
   hasEvidence?: boolean; // A picture is stored and is sent with the report
+  evidenceDeletedAt?: string; // There was a picture, and it was deleted because of its age
   metadata?: Record<string, unknown>;
   occurredAt: string;
 }

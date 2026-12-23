@@ -11,12 +11,14 @@ import type {
   TestCaseResult,
 } from '@platform/shared';
 import { db } from './db';
-import { EmailService } from './email';
+import { emails, sendEmail } from './email';
 import { closeMonitoring } from './proctoring';
 import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
 
 const INVITATION_DAYS = 7;
 const EXPIRY_CHECK_MS = 5000;
+/** Named as the author of a decision that no person has made yet. */
+export const AUTO_EVALUATOR = 'System Auto-Evaluator';
 // How long to keep trying to grade saved code when the runner is down.
 const GRADING_RETRY_MS = 10 * 60_000;
 
@@ -30,7 +32,7 @@ function newAccessCode(): string {
 }
 
 /** Gives the candidate a new attempt. Any earlier code stops working and an unfinished attempt is cancelled. */
-export function issueAssignment(candidate: Candidate, assessment: Assessment): AssessmentCandidate & { secretCode: string } {
+export function issueAssignment(candidate: Candidate, assessment: Assessment): AssessmentCandidate & { expiresAt: string } {
   const previous = candidate.assignment;
   if (previous) {
     const session = sessionFor(previous);
@@ -249,7 +251,7 @@ function finishExam(session: ExamSession) {
         : passed
           ? 'Automated benchmark passed. Ready for HR manager interview schedule.'
           : 'Scored below passing threshold.',
-      updatedBy: 'System Auto-Evaluator',
+      updatedBy: AUTO_EVALUATOR,
       updatedAt: endedAt,
     },
   };
@@ -265,15 +267,21 @@ function finishExam(session: ExamSession) {
     createdAt: endedAt,
   });
 
-  EmailService.sendHrScoreDigest({
-    hrEmail: db.companies.get(candidate.companyId)?.email ?? '',
-    candidateName: candidate.name,
-    score: finalScore,
-    maxScore,
-    trustScore,
-    violationsCount: violations,
-    reportUrl: 'http://localhost:3000',
-  }).catch(console.error);
+  const company = db.companies.get(candidate.companyId);
+  if (company) {
+    sendEmail(
+      { companyId: company.id, entityType: 'Candidate', entityId: candidate.id, email: company.email },
+      emails.scoreDigest({
+        candidateName: candidate.name,
+        companyName: company.name,
+        assessmentTitle: assessment.title,
+        score: finalScore,
+        maxScore,
+        trustScore,
+        violationsCount: violations,
+      }),
+    );
+  }
 }
 
 // ---------------- What a candidate may see ----------------

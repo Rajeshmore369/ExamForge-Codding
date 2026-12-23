@@ -7,7 +7,7 @@ import helmet from 'helmet';
 import { z } from 'zod';
 import { db } from './db';
 import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
-import { EmailService } from './email';
+import { emails, emailsSent, sendEmail } from './email';
 import {
   AttemptLimiter,
   endStaffSession,
@@ -21,6 +21,7 @@ import {
   startStaffSession,
 } from './auth';
 import {
+  AUTO_EVALUATOR,
   candidateAssessment,
   candidateResult,
   candidateSession,
@@ -42,10 +43,12 @@ import {
   proctoringStatus,
   recordEvent,
   recordHeartbeat,
+  startPictureDeletion,
 } from './proctoring';
 import { hashPassword, verifyPassword } from './password';
 import {
   Candidate,
+  Company,
   Job,
   Assessment,
   Question,
@@ -566,7 +569,27 @@ app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: 
   res.json({ data: { success: true, remainingCount: asm.questions.length } });
 });
 
-// Assign candidate & generate secret code + Dispatch email
+const toCandidate = (candidate: Candidate) => ({
+  companyId: candidate.companyId,
+  entityType: 'Candidate' as const,
+  entityId: candidate.id,
+  email: candidate.email,
+});
+const invitationTo = (
+  candidate: Candidate,
+  assessment: Assessment,
+  { secretCode, expiresAt }: ReturnType<typeof issueAssignment>,
+  company: Company,
+) => ({
+  candidateName: candidate.name,
+  companyName: company.name,
+  assessmentTitle: assessment.title,
+  durationMinutes: assessment.durationMinutes,
+  secretCode,
+  expiresAt,
+});
+
+// Gives each candidate a new secret code and emails it
 app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
   const asm = owned(res, db.assessments, asmId);
@@ -583,15 +606,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     const assignment = issueAssignment(candidate, asm);
     assignments.push(assignment);
 
-    // Dispatch real email notification via EmailService
-    EmailService.sendExamInvitation({
-      candidateName: candidate.name,
-      candidateEmail: candidate.email,
-      assessmentTitle: asm.title,
-      durationMinutes: asm.durationMinutes,
-      secretCode: assignment.secretCode,
-      examUrl: `http://localhost:3000`,
-    }).catch(console.error);
+    sendEmail(toCandidate(candidate), emails.invitation(invitationTo(candidate, asm, assignment, staffOf(res).company)));
   }
 
   db.addAuditLog({
@@ -600,7 +615,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     action: 'ASSIGNED_ASSESSMENT',
     entityType: 'Assessment',
     entityId: asm.id,
-    details: `Assigned assessment to ${assignments.length} candidates with secret codes dispatched via email`,
+    details: `Assigned assessment to ${assignments.length} candidates`,
     createdAt: new Date().toISOString(),
   });
 
@@ -897,7 +912,8 @@ app.get('/api/v1/reports/candidates/:id', async (req: Request, res: Response) =>
 });
 
 const decisionSchema = z.object({
-  status: z.enum(['SHORTLISTED', 'REJECTED', 'RE_EXAM_REQUESTED', 'PENDING']),
+  /** Left out when only the notes change. */
+  status: z.enum(['SHORTLISTED', 'REJECTED', 'RE_EXAM_REQUESTED', 'PENDING']).optional(),
   notes: z.string().max(10_000).optional(),
 });
 
@@ -914,83 +930,35 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
   if (!report) {
     return res.status(409).json({ error: { code: 'NO_REPORT', message: 'This candidate has not completed an exam yet' } });
   }
-  report.decision = {
-    status,
-    notes: notes ?? report.decision?.notes ?? '',
-    updatedBy: user.name,
-    updatedAt: new Date().toISOString(),
-  };
+  const previous = report.decision;
+  if (!status && previous) {
+    previous.notes = notes ?? previous.notes;
+  } else {
+    report.decision = {
+      status: status ?? 'PENDING',
+      notes: notes ?? previous?.notes ?? '',
+      updatedBy: user.name,
+      updatedAt: new Date().toISOString(),
+    };
+  }
   db.candidateReports.save(candId);
 
-  // Update candidate status and dispatch automated candidate notification emails
-  if (status === 'RE_EXAM_REQUESTED') {
-    const asm = report.assessment;
-    const assignment = issueAssignment(cand, asm);
-
-    // Dispatch automated Re-Exam email with fresh access code
-    EmailService.sendReExamInvitation({
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      assessmentTitle: asm.title,
-      durationMinutes: asm.durationMinutes,
-      secretCode: assignment.secretCode,
-      examUrl: 'http://localhost:3000',
-      notes,
-    }).catch(console.error);
-
-    db.addAuditLog({
-      companyId: company.id,
-      userName: 'Email Automation Service',
-      action: 'RE_EXAM_EMAIL_DISPATCHED',
-      entityType: 'Candidate',
-      entityId: candId,
-      details: `Dispatched retry invitation email with a new access code to ${cand.email}`,
-      createdAt: new Date().toISOString(),
-    });
-  } else if (status === 'REJECTED') {
-    cand.status = 'REJECTED';
-    db.candidates.save(cand.id);
-
-    // Dispatch automated rejection notice email
-    EmailService.sendRejectionNotice({
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      jobTitle: cand.jobTitle || 'Software Engineer',
-      companyName: company.name,
-      notes,
-    }).catch(console.error);
-
-    db.addAuditLog({
-      companyId: company.id,
-      userName: 'Email Automation Service',
-      action: 'REJECTION_EMAIL_DISPATCHED',
-      entityType: 'Candidate',
-      entityId: candId,
-      details: `Dispatched rejection feedback email to ${cand.email}`,
-      createdAt: new Date().toISOString(),
-    });
-  } else if (status === 'SHORTLISTED') {
-    cand.status = 'HIRED';
-    db.candidates.save(cand.id);
-
-    // Dispatch automated shortlist congratulations email
-    EmailService.sendShortlistNotice({
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      jobTitle: cand.jobTitle || 'Software Engineer',
-      companyName: company.name,
-      notes,
-    }).catch(console.error);
-
-    db.addAuditLog({
-      companyId: company.id,
-      userName: 'Email Automation Service',
-      action: 'SHORTLIST_EMAIL_DISPATCHED',
-      entityType: 'Candidate',
-      entityId: candId,
-      details: `Dispatched shortlist next-round email to ${cand.email}`,
-      createdAt: new Date().toISOString(),
-    });
+  // Choosing the same status again must not email the candidate twice or replace a new exam code. A suggestion by the
+  // evaluator does not count as chosen. Notes are for the hiring team, so they are never part of an email.
+  if (status && (status !== previous?.status || previous.updatedBy === AUTO_EVALUATOR)) {
+    const names = { candidateName: cand.name, companyName: company.name, jobTitle: cand.jobTitle || 'Software Engineer' };
+    if (status === 'RE_EXAM_REQUESTED') {
+      const asm = report.assessment;
+      sendEmail(toCandidate(cand), emails.reExam(invitationTo(cand, asm, issueAssignment(cand, asm), company)));
+    } else if (status === 'REJECTED') {
+      cand.status = 'REJECTED';
+      db.candidates.save(cand.id);
+      sendEmail(toCandidate(cand), emails.rejection(names));
+    } else if (status === 'SHORTLISTED') {
+      cand.status = 'HIRED';
+      db.candidates.save(cand.id);
+      sendEmail(toCandidate(cand), emails.shortlist(names));
+    }
   }
 
   db.addAuditLog({
@@ -999,7 +967,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     action: 'DECISION_UPDATED',
     entityType: 'Candidate',
     entityId: candId,
-    details: `Updated decision for ${cand.name} to ${status}. Note: ${notes || 'No extra notes'}`,
+    details: `${status ? `Updated decision for ${cand.name} to ${status}` : `Updated notes for ${cand.name}`}. Note: ${notes || 'No extra notes'}`,
     createdAt: new Date().toISOString(),
   });
 
@@ -1050,6 +1018,7 @@ async function start() {
   await once(server, 'listening');
   await db.open();
   startExpiryCheck();
+  startPictureDeletion();
   ready = true;
   console.log(`\n======================================================`);
   console.log(`🚀 Recruitment Platform API live at http://localhost:${port}`);
@@ -1060,7 +1029,9 @@ async function start() {
   const stop = () => {
     server.close();
     server.closeAllConnections();
-    db.close().then(
+    Promise.race([emailsSent(), new Promise((r) => setTimeout(r, 5000))])
+      .then(() => db.close())
+      .then(
       () => process.exit(0),
       (err) => {
         console.error('The last changes could not be saved:', err);
