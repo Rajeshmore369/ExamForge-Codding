@@ -109,7 +109,7 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
             <div style={{ fontSize: 20, fontWeight: 700, color: '#34d399', marginTop: 2 }}>
               {grading ? 'Pending' : `${session.totalScore ?? 0} / ${session.maxScore ?? 100}`}
             </div>
-            <div style={{ fontSize: 11, color: '#64748b' }}>{grading ? 'Your code is still being graded' : 'Test cases evaluation'}</div>
+            <div style={{ fontSize: 11, color: '#64748b' }}>{grading ? 'Your answers are still being graded' : 'Multiple choice and coding'}</div>
           </div>
 
           <div>

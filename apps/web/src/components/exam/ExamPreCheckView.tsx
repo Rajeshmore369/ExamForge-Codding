@@ -288,7 +288,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               <li>Your camera and microphone stay on until you finish. They are checked on your own device, and no video or sound is recorded.</li>
               <li>When something needs review, such as no face or a second face, one still picture is sent to the hiring team. Pictures are deleted 1 day after they are taken.</li>
               <li>Leaving this page, pasting outside text, opening developer tools or turning the camera off gives a warning. <strong>{MAX_STRIKES} warnings end the exam.</strong></li>
-              <li>Your code is saved as you type and graded when time runs out.</li>
+              <li>Your answers are saved as you go and graded when time runs out.</li>
             </ul>
 
             <label
