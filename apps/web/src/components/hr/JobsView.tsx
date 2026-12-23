@@ -50,9 +50,9 @@ export const JobsView: React.FC<JobsViewProps> = ({
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 800 }}>Job Postings & Hiring Criteria</h1>
-          <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
-            Manage technical positions, eligibility benchmarks, and applicant screening thresholds.
+          <h1 style={{ fontSize: 34, fontWeight: 700 }}>Jobs</h1>
+          <p style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
+            The roles you are hiring for, and the score needed to pass.
           </p>
         </div>
         <button
@@ -63,21 +63,21 @@ export const JobsView: React.FC<JobsViewProps> = ({
             gap: 8,
             padding: '10px 18px',
             borderRadius: 10,
-            background: 'var(--accent-primary)',
-            color: '#fff',
+            background: 'var(--accent-fill)',
+            color: 'var(--on-accent)',
             border: 'none',
             fontWeight: 600,
-            fontSize: 13,
+            fontSize: 15,
             cursor: 'pointer',
-            boxShadow: '0 4px 15px rgba(99, 102, 241, 0.4)',
+            boxShadow: 'var(--card-shadow)',
           }}
         >
-          <Plus size={16} /> Create New Job
+          <Plus size={16} /> Add a job
         </button>
       </div>
 
       {/* Jobs Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 18 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: 18 }}>
         {jobs.map((job) => (
           <div key={job.id} className="glass-panel glass-panel-hover" style={{ padding: '24px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
             <div>
@@ -85,19 +85,18 @@ export const JobsView: React.FC<JobsViewProps> = ({
                 <div>
                   <span
                     style={{
-                      fontSize: 11,
+                      fontSize: 13,
                       fontWeight: 700,
-                      textTransform: 'uppercase',
                       padding: '3px 8px',
                       borderRadius: 4,
-                      background: 'rgba(6, 182, 212, 0.15)',
-                      color: '#22d3ee',
-                      border: '1px solid rgba(6, 182, 212, 0.3)',
+                      background: 'var(--tint-info)',
+                      color: 'var(--text-info)',
+                      border: '1px solid var(--line-info)',
                     }}
                   >
                     {job.department || 'Engineering'}
                   </span>
-                  <h3 style={{ fontSize: 17, fontWeight: 700, marginTop: 8, lineHeight: 1.3 }}>{job.title}</h3>
+                  <h3 style={{ fontSize: 19, fontWeight: 700, marginTop: 8, lineHeight: 1.3 }}>{job.title}</h3>
                 </div>
                 <button
                   onClick={() => onDeleteJob(job.id)}
@@ -114,20 +113,20 @@ export const JobsView: React.FC<JobsViewProps> = ({
                 </button>
               </div>
 
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16, minHeight: 40 }}>
-                {job.description || 'Core engineering role responsible for building scalable cloud products.'}
+              <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 16, minHeight: 40 }}>
+                {job.description}
               </p>
 
               {/* Requirements tags */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 20 }}>
-                {(job.requirements || ['TypeScript', 'System Design']).map((req, idx) => (
+                {(job.requirements ?? []).map((req, idx) => (
                   <span
                     key={idx}
                     style={{
-                      fontSize: 11,
+                      fontSize: 13,
                       padding: '3px 8px',
                       borderRadius: 6,
-                      background: 'rgba(255, 255, 255, 0.05)',
+                      background: 'var(--surface-subtle)',
                       border: '1px solid var(--border-color)',
                       color: 'var(--text-secondary)',
                     }}
@@ -147,9 +146,9 @@ export const JobsView: React.FC<JobsViewProps> = ({
                 alignItems: 'center',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, color: 'var(--text-secondary)' }}>
                 <Target size={15} color="var(--accent-primary)" />
-                <span>Passing score: <strong style={{ color: '#fff' }}>{job.passingScore || 70}%</strong></span>
+                <span>Passing score: <strong style={{ color: 'var(--text-primary)' }}>{job.passingScore || 70}%</strong></span>
               </div>
 
               <button
@@ -157,10 +156,10 @@ export const JobsView: React.FC<JobsViewProps> = ({
                 style={{
                   padding: '6px 12px',
                   borderRadius: 8,
-                  background: 'rgba(99, 102, 241, 0.15)',
-                  border: '1px solid rgba(99, 102, 241, 0.3)',
-                  color: '#a5b4fc',
-                  fontSize: 12,
+                  background: 'var(--tint-indigo)',
+                  border: '1px solid var(--line-indigo)',
+                  color: 'var(--text-indigo)',
+                  fontSize: 14,
                   fontWeight: 600,
                   cursor: 'pointer',
                   display: 'flex',
@@ -168,7 +167,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   gap: 6,
                 }}
               >
-                <Users size={14} /> View Candidates
+                <Users size={14} /> See candidates
               </button>
             </div>
           </div>
@@ -181,7 +180,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
+            background: 'var(--overlay)',
             backdropFilter: 'blur(8px)',
             display: 'flex',
             alignItems: 'center',
@@ -190,15 +189,15 @@ export const JobsView: React.FC<JobsViewProps> = ({
             padding: 20,
           }}
         >
-          <div className="glass-panel" style={{ width: '100%', maxWidth: 520, padding: 28, background: '#111827' }}>
-            <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Create New Technical Role</h2>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: 520, padding: 28, background: 'var(--bg-card)' }}>
+            <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Add a job</h2>
+            <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Define position requirements, engineering department, and assessment threshold.
             </p>
 
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Job Title</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Job Title</label>
                 <input
                   type="text"
                   required
@@ -209,16 +208,16 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
-                    fontSize: 13,
+                    color: 'var(--text-primary)',
+                    fontSize: 15,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Department</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Department</label>
                 <select
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
@@ -226,10 +225,10 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#1f2937',
+                    background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
-                    fontSize: 13,
+                    color: 'var(--text-primary)',
+                    fontSize: 15,
                   }}
                 >
                   <option value="Core Engineering">Core Engineering</option>
@@ -240,7 +239,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Description</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Description</label>
                 <textarea
                   rows={3}
                   placeholder="Brief role responsibilities and team mission..."
@@ -250,16 +249,16 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
-                    fontSize: 13,
+                    color: 'var(--text-primary)',
+                    fontSize: 15,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
                   Required Skills / Criteria (comma separated)
                 </label>
                 <input
@@ -271,17 +270,17 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
-                    fontSize: 13,
+                    color: 'var(--text-primary)',
+                    fontSize: 15,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
-                  Minimum Passing Score (%)
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
+                  Score needed to pass (%)
                 </label>
                 <input
                   type="number"
@@ -293,10 +292,10 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
-                    fontSize: 13,
+                    color: 'var(--text-primary)',
+                    fontSize: 15,
                   }}
                 />
               </div>
@@ -312,7 +311,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-secondary)',
                     fontWeight: 600,
-                    fontSize: 13,
+                    fontSize: 15,
                     cursor: 'pointer',
                   }}
                 >
@@ -324,11 +323,11 @@ export const JobsView: React.FC<JobsViewProps> = ({
                   style={{
                     padding: '10px 20px',
                     borderRadius: 8,
-                    background: 'var(--accent-primary)',
+                    background: 'var(--accent-fill)',
                     border: 'none',
-                    color: '#fff',
+                    color: 'var(--on-accent)',
                     fontWeight: 600,
-                    fontSize: 13,
+                    fontSize: 15,
                     cursor: 'pointer',
                   }}
                 >

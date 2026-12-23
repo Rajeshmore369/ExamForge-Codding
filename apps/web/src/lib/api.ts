@@ -16,6 +16,7 @@ import {
   ExamState,
   ProctoringEventType,
 } from '@platform/shared';
+import { isTouchDevice } from './device';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -115,7 +116,7 @@ export const api = {
   createCandidate: (data: Partial<Candidate>) =>
     request<Candidate>('/candidates', { method: 'POST', body: JSON.stringify(data) }),
   importCandidates: (candidates: Partial<Candidate>[]) =>
-    request<{ count: number; data: Candidate[] }>('/candidates/import', {
+    request<{ created: Candidate[]; skipped: number }>('/candidates/import', {
       method: 'POST',
       body: JSON.stringify({ candidates }),
     }),
@@ -128,6 +129,8 @@ export const api = {
   getQuestionBank: () => request<QuestionBank>('/question-bank'),
   createAssessment: (data: NewAssessment) =>
     request<Assessment>('/assessments', { method: 'POST', body: JSON.stringify(data) }),
+  setPhonesAllowed: (id: string, phonesAllowed: boolean) =>
+    request<Assessment>(`/assessments/${id}`, { method: 'PATCH', body: JSON.stringify({ phonesAllowed }) }),
   deleteAssessment: (id: string) =>
     request<{ success: boolean }>(`/assessments/${id}`, { method: 'DELETE' }),
   addQuestion: (assessmentId: string, question: NewQuestion) =>
@@ -156,7 +159,7 @@ export const api = {
       candidate: Candidate;
     }>('/exam/authenticate', {
       method: 'POST',
-      body: JSON.stringify({ secretCode }),
+      body: JSON.stringify({ secretCode, phone: isTouchDevice() }),
     }),
 
   submitPreCheck: (data: {
@@ -165,10 +168,11 @@ export const api = {
     microphone: boolean;
     browser: boolean;
     latency: number;
+    consent: string;
   }) =>
     request<ExamSession>('/exam/precheck', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, phone: isTouchDevice() }),
     }),
 
   startExam: (sessionId: string) =>
@@ -236,6 +240,7 @@ export const api = {
   // Proctoring
   emitProctoringEvent: (data: {
     sessionId: string;
+    eventId: string;
     type: ProctoringEventType;
     evidenceBase64?: string;
     detail?: ProctoringDetail;

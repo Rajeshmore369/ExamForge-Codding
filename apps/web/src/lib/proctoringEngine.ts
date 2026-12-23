@@ -6,8 +6,11 @@ const FACE_CHECK_MS = 500;
 const AUDIO_CHECK_MS = 100;
 // How long a signal must last before it is reported, and how often it is reported again while it lasts.
 const NO_FACE_AFTER_MS = 3000;
+const DEVICE_OFF_AFTER_MS = 3000;
 const MANY_FACES_AFTER_MS = 1000;
 const REPEAT_MS = 30_000;
+// The browser may ask for permission again while the devices are being opened.
+const OPENING_LIMIT_MS = 20_000;
 const BLACK_PICTURE = 12; // Mean brightness from 0 to 255
 
 export interface ProctoringTelemetry {
@@ -59,6 +62,8 @@ export class AudioMonitor {
   }
 
   read() {
+    // A phone call pauses sound on an iPhone until it is resumed.
+    if (this.context.state !== 'running' && this.context.state !== 'closed') void this.context.resume().catch(() => {});
     this.analyser.getFloatTimeDomainData(this.samples);
     return this.detector.push(this.samples, this.context.sampleRate, Date.now());
   }
@@ -98,6 +103,7 @@ export class ClientProctoringEngine {
   private ctx = this.canvas.getContext('2d', { willReadFrequently: true })!;
   private timers: ReturnType<typeof setInterval>[] = [];
   private destroyed = false;
+  private opening = false;
   private since: Record<string, number> = {};
   private reported: Record<string, number> = {};
   private telemetry: ProctoringTelemetry = {
@@ -115,8 +121,8 @@ export class ClientProctoringEngine {
     private onSignal: (signal: ProctoringSignal) => void,
     private onTelemetry: (telemetry: ProctoringTelemetry) => void,
   ) {
-    this.canvas.width = 320;
-    this.canvas.height = 240;
+    this.canvas.width = 32;
+    this.canvas.height = 24;
   }
 
   async start() {
@@ -142,6 +148,7 @@ export class ClientProctoringEngine {
   /** Opens the camera and the microphone, also after they were lost. Returns whether it worked. */
   async connect(): Promise<boolean> {
     this.release();
+    this.opening = true;
     try {
       const stream = await openCameraAndMicrophone();
       if (this.destroyed) {
@@ -158,7 +165,13 @@ export class ClientProctoringEngine {
     } catch (err) {
       console.warn('Camera or microphone could not be opened:', err);
       return false;
+    } finally {
+      this.opening = false;
     }
+  }
+
+  devicesLive() {
+    return isLive(this.stream?.getVideoTracks()[0]) && isLive(this.stream?.getAudioTracks()[0]);
   }
 
   private update(change: Partial<ProctoringTelemetry>) {
@@ -170,10 +183,15 @@ export class ClientProctoringEngine {
   private checkDevices() {
     const cameraOn = isLive(this.stream?.getVideoTracks()[0]);
     const microphoneOn = isLive(this.stream?.getAudioTracks()[0]);
+    // Phones turn the camera off while the page is hidden. Leaving the page is reported already, so the time to get
+    // the camera back starts when the candidate returns.
+    if (document.hidden) delete this.since.CAMERA_DISABLED;
     // One report each time a device goes off. The time it stays off is counted by the heartbeat.
-    this.track('CAMERA_DISABLED', !cameraOn || !microphoneOn, 3000, Infinity, {
-      action: cameraOn ? 'MICROPHONE' : 'CAMERA',
-    });
+    else {
+      this.track('CAMERA_DISABLED', !cameraOn || !microphoneOn, this.opening ? OPENING_LIMIT_MS : DEVICE_OFF_AFTER_MS, Infinity, {
+        action: cameraOn ? 'MICROPHONE' : 'CAMERA',
+      });
+    }
     const { level, speech } = (microphoneOn && this.audio?.read()) || { level: 0, speech: false };
     this.track('VOICE_DETECTED', speech, 0, REPEAT_MS);
     this.update({ cameraOn, microphoneOn, audioLevel: level, speech });
@@ -230,6 +248,9 @@ export class ClientProctoringEngine {
   /** The current camera picture with the time on it, or nothing if the camera is off. */
   captureSnapshot(): string | undefined {
     if (!this.telemetry.cameraOn || !this.video.videoWidth) return undefined;
+    // A phone held upright gives an upright picture.
+    this.canvas.width = this.video.videoWidth >= this.video.videoHeight ? 320 : 240;
+    this.canvas.height = Math.round((this.canvas.width * this.video.videoHeight) / this.video.videoWidth);
     const { width, height } = this.canvas;
     this.ctx.drawImage(this.video, 0, 0, width, height);
     this.ctx.fillStyle = 'rgba(10, 13, 20, 0.85)';

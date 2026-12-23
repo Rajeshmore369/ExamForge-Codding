@@ -15,8 +15,21 @@ interface AssessmentsViewProps {
   onCreateAssessment: (asm: NewAssessment) => Promise<Assessment>;
   onAddQuestion: (assessmentId: string, q: NewQuestion) => Promise<void>;
   onAddFromBank: (assessmentId: string, questionIds: string[]) => Promise<void>;
+  onSetPhonesAllowed: (assessmentId: string, allowed: boolean) => Promise<void>;
   onRemoveQuestion?: (assessmentId: string, questionId: string) => Promise<void>;
 }
+
+const AllowPhones: React.FC<{ checked: boolean; disabled: boolean; onChange: (allowed: boolean) => void }> = ({ checked, disabled, onChange }) => (
+  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer' }}>
+    <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} style={{ width: 16, height: 16, marginTop: 2, accentColor: 'var(--accent-primary)' }} />
+    <span>
+      <strong>Allow phones</strong>
+      <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>
+        {checked ? 'Students can use a phone, a tablet or a computer.' : 'Students need a laptop or a computer. Phones and tablets are refused.'}
+      </span>
+    </span>
+  </label>
+);
 
 export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   assessments,
@@ -24,6 +37,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   onCreateAssessment,
   onAddQuestion,
   onAddFromBank,
+  onSetPhonesAllowed,
   onRemoveQuestion,
 }) => {
   const [selectedAsmId, setSelectedAsmId] = useState(assessments[0]?.id || '');
@@ -40,6 +54,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [passingScore, setPassingScore] = useState(70);
   const [jobId, setJobId] = useState(jobs[0]?.id || '');
 
+  const [phonesAllowed, setPhonesAllowed] = useState(true);
+  const [savingPhones, setSavingPhones] = useState(false);
   const [templateId, setTemplateId] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -66,16 +82,31 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         passingScore: Number(passingScore),
         jobId,
         questionBankIds: template?.questionIds ?? [],
+        phonesAllowed,
       });
       setSelectedAsmId(created.id);
       setShowCreateAsmModal(false);
       setAsmTitle('');
       setAsmDesc('');
       setTemplateId('');
+      setPhonesAllowed(true);
     } catch (err) {
       setError(errorText(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSetPhones = async (allowed: boolean) => {
+    if (!currentAsm) return;
+    setSavingPhones(true);
+    setError(null);
+    try {
+      await onSetPhonesAllowed(currentAsm.id, allowed);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSavingPhones(false);
     }
   };
 
@@ -95,28 +126,27 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-              Assessment Studio & Question Bank
+            <h1 style={{ fontSize: 34, fontWeight: 700, color: 'var(--text-primary)' }}>
+              Tests
             </h1>
             <span
               style={{
-                fontSize: 11,
+                fontSize: 13,
                 fontWeight: 700,
                 padding: '2px 7px',
                 borderRadius: 'var(--radius-xs)',
                 background: 'var(--tag-bg)',
                 color: 'var(--accent-primary)',
                 border: '1px solid var(--tag-border)',
-                fontFamily: 'monospace',
               }}
             >
-              {assessments.length} ASSESSMENTS
+              {assessments.length}
             </span>
           </div>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
+          <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 2 }}>
             Build tests from multiple choice and coding questions. Write your own, or start from the question bank.
           </p>
         </div>
@@ -134,11 +164,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               background: 'var(--bg-card)',
               color: 'var(--accent-indigo)',
               border: '1px solid var(--accent-indigo)',
-              fontSize: 12,
+              fontSize: 14,
               fontWeight: 700,
             }}
           >
-            <BookOpen size={15} /> Question Bank ({bank.questions.length})
+            <BookOpen size={15} /> Question bank ({bank.questions.length})
           </button>
 
           <button
@@ -153,15 +183,15 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               gap: 6,
               padding: '8px 16px',
               borderRadius: 'var(--radius-xs)',
-              background: 'var(--accent-primary)',
-              color: '#fff',
+              background: 'var(--accent-fill)',
+              color: 'var(--on-accent)',
               border: 'none',
-              fontSize: 12,
+              fontSize: 14,
               fontWeight: 700,
               boxShadow: 'var(--glow-cyan)',
             }}
           >
-            <Plus size={15} /> Create Assessment
+            <Plus size={15} /> Create a test
           </button>
         </div>
       </div>
@@ -169,11 +199,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
       {!showCreateAsmModal && <FormError message={error} />}
 
       {/* Main Studio Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16 }}>
+      <div className="side-by-side" style={{ gridTemplateColumns: '320px minmax(0, 1fr)' }}>
         {/* Left: Assessment Selector List */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Assessments
+          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)' }}>
+            Your tests
           </div>
           {assessments.map((asm) => {
             const isSelected = (currentAsm?.id || '') === asm.id;
@@ -188,22 +218,22 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   cursor: 'pointer',
                   borderRadius: 'var(--radius-sm)',
                   border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                  background: isSelected ? 'rgba(56, 189, 248, 0.08)' : 'var(--bg-card)',
+                  background: isSelected ? 'var(--tint-info)' : 'var(--bg-card)',
                   transition: 'all 0.15s',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-primary)', fontFamily: 'monospace' }}>
-                    {asm.durationMinutes} MIN
+                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-primary)' }}>
+                    {asm.durationMinutes} min
                   </span>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>{totalMarks} MARKS</span>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>{totalMarks} marks</span>
                 </div>
-                <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{asm.title}</h3>
-                <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.3 }}>
+                <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{asm.title}</h3>
+                <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.3 }}>
                   {asm.questions.filter(isMcq).length} MCQ, {asm.questions.filter((q) => !isMcq(q)).length} coding
                 </p>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Pass Threshold:</span>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Needed to pass</span>
                   <strong style={{ color: 'var(--accent-success)' }}>{asm.passingScore}%</strong>
                 </div>
               </div>
@@ -218,6 +248,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             <div
               style={{
                 display: 'flex',
+                flexWrap: 'wrap',
+                gap: 12,
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
                 borderBottom: '1px solid var(--border-color)',
@@ -226,36 +258,23 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             >
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <h2 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>{currentAsm.title}</h2>
-                  <span
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      padding: '2px 6px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-muted)',
-                      fontFamily: 'monospace',
-                    }}
-                  >
-                    ID: {currentAsm.id}
-                  </span>
+                  <h2 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>{currentAsm.title}</h2>
                 </div>
-                <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2, maxWidth: 650 }}>
+                <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 2, maxWidth: 650 }}>
                   {currentAsm.description}
                 </p>
                 <div style={{ display: 'flex', gap: 16, marginTop: 10 }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 14, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Clock size={13} color="var(--accent-primary)" /> {currentAsm.durationMinutes} min limit
                   </span>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 14, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Award size={13} color="var(--accent-success)" /> {currentAsm.passingScore}% passing score
                   </span>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: 14, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                     <Layers size={13} color="var(--accent-indigo)" /> {currentAsm.questions.filter(isMcq).length} MCQ, {currentAsm.questions.filter((q) => !isMcq(q)).length} coding
                   </span>
                 </div>
+                <AllowPhones checked={currentAsm.phonesAllowed !== false} disabled={savingPhones} onChange={(allowed) => void handleSetPhones(allowed)} />
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
@@ -271,11 +290,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-secondary)',
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: 600,
                   }}
                 >
-                  <BookOpen size={13} /> Add From Bank
+                  <BookOpen size={13} /> Add from bank
                 </button>
                 <button
                   onClick={() => setShowAddQModal(true)}
@@ -286,14 +305,14 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     gap: 5,
                     padding: '7px 12px',
                     borderRadius: 'var(--radius-xs)',
-                    background: 'var(--accent-primary)',
-                    color: '#fff',
+                    background: 'var(--accent-fill)',
+                    color: 'var(--on-accent)',
                     border: 'none',
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: 700,
                   }}
                 >
-                  <Plus size={13} /> Add Question
+                  <Plus size={13} /> Add a question
                 </button>
               </div>
             </div>
@@ -301,11 +320,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             {/* Questions List */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Assessment Questions ({currentAsm.questions.length})
+                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  Questions ({currentAsm.questions.length})
                 </span>
                 {currentAsm.questions.length === 0 && (
-                  <span style={{ fontSize: 12, color: 'var(--accent-warning)' }}>No questions yet. Add an MCQ or a coding question, or choose some from the bank.</span>
+                  <span style={{ fontSize: 14, color: 'var(--accent-warning)' }}>No questions yet. Add an MCQ or a coding question, or choose some from the bank.</span>
                 )}
               </div>
 
@@ -349,57 +368,54 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontWeight: 800,
-                            fontSize: 11,
-                            fontFamily: 'monospace',
+                            fontWeight: 700,
+                            fontSize: 13,
                           }}
                         >
                           Q{index + 1}
                         </span>
 
                         <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>{q.title}</span>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                            <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>{q.title}</span>
                             <TypeBadge mcq={isMcq(q)} />
                             <span
                               style={{
-                                fontSize: 10,
+                                fontSize: 12,
                                 fontWeight: 700,
                                 padding: '1px 6px',
                                 borderRadius: 'var(--radius-xs)',
                                 background:
                                   q.difficulty === 'Easy'
-                                    ? 'rgba(16, 185, 129, 0.12)'
+                                    ? 'var(--tint-success)'
                                     : q.difficulty === 'Medium'
-                                    ? 'rgba(245, 158, 11, 0.12)'
-                                    : 'rgba(239, 68, 68, 0.12)',
+                                    ? 'var(--tint-warning)'
+                                    : 'var(--tint-danger)',
                                 color:
                                   q.difficulty === 'Easy'
-                                    ? '#34d399'
+                                    ? 'var(--text-success)'
                                     : q.difficulty === 'Medium'
-                                    ? '#fbbf24'
-                                    : '#f87171',
+                                    ? 'var(--text-warning)'
+                                    : 'var(--text-danger)',
                                 border: `1px solid ${
                                   q.difficulty === 'Easy'
-                                    ? 'rgba(16, 185, 129, 0.3)'
+                                    ? 'var(--line-success)'
                                     : q.difficulty === 'Medium'
-                                    ? 'rgba(245, 158, 11, 0.3)'
-                                    : 'rgba(239, 68, 68, 0.3)'
+                                    ? 'var(--line-warning)'
+                                    : 'var(--line-danger)'
                                 }`,
-                                textTransform: 'uppercase',
-                                fontFamily: 'monospace',
                               }}
                             >
                               {q.difficulty}
                             </span>
-                            <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                              {q.marks} Marks
+                            <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                              {q.marks} marks
                             </span>
                           </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
                             {isMcq(q)
                               ? `${q.options?.length ?? 0} options, ${q.multipleAnswers ? `${q.correctOptionIds?.length} correct answers` : 'one correct answer'}`
-                              : `${publicCount} Public Test Cases • ${hiddenCount} Hidden Evaluator Cases`}
+                              : `${publicCount} test cases shown to the candidate, ${hiddenCount} hidden`}
                           </div>
                         </div>
                       </div>
@@ -426,13 +442,13 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                               display: 'flex',
                               alignItems: 'center',
                               gap: 4,
-                              fontSize: 11,
+                              fontSize: 13,
                               transition: 'all 0.15s ease',
                             }}
                             onMouseEnter={(e) => {
                               e.currentTarget.style.color = 'var(--accent-danger)';
-                              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)';
-                              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)';
+                              e.currentTarget.style.borderColor = 'var(--line-danger)';
+                              e.currentTarget.style.background = 'var(--tint-danger)';
                             }}
                             onMouseLeave={(e) => {
                               e.currentTarget.style.color = 'var(--text-muted)';
@@ -469,12 +485,12 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                         }}
                       >
                         <div style={{ marginBottom: 12 }}>
-                          <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
-                            {isMcq(q) ? 'Question:' : 'Problem Statement:'}
+                          <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }}>
+                            {isMcq(q) ? 'Question' : 'Question'}
                           </h4>
                           <div
                             style={{
-                              fontSize: 12,
+                              fontSize: 14,
                               color: 'var(--text-primary)',
                               background: 'var(--bg-card)',
                               padding: 10,
@@ -487,7 +503,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                         </div>
 
                         {isMcq(q) ? (
-                          <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                          <div style={{ fontSize: 14, color: 'var(--text-primary)' }}>
                             {q.options?.map((option, i) => {
                               const correct = q.correctOptionIds?.includes(option.id);
                               return (
@@ -517,8 +533,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                           </div>
                         ) : (
                         <div>
-                          <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
-                            Test Case Suite ({q.testCases?.length || 0}):
+                          <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+                            Test cases ({q.testCases?.length || 0})
                           </h4>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                             {q.testCases?.map((tc, tcIdx) => (
@@ -529,13 +545,13 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                                   borderRadius: 'var(--radius-xs)',
                                   background: 'var(--bg-card)',
                                   border: '1px solid var(--border-color)',
-                                  fontSize: 11,
+                                  fontSize: 13,
                                 }}
                               >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
                                   <strong style={{ color: 'var(--text-primary)' }}>Case #{tcIdx + 1}</strong>
-                                  <span style={{ color: tc.hidden ? '#fbbf24' : '#34d399', fontWeight: 700, fontFamily: 'monospace' }}>
-                                    {tc.hidden ? '🔒 HIDDEN' : '👁️ SAMPLE'}
+                                  <span style={{ color: tc.hidden ? 'var(--text-warning)' : 'var(--text-success)', fontWeight: 700 }}>
+                                    {tc.hidden ? 'Hidden' : 'Shown'}
                                   </span>
                                 </div>
                                 <div style={{ color: 'var(--text-muted)' }}>Input: <code>{tc.input.replaceAll('\n', ' ')}</code></div>
@@ -577,7 +593,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
+            background: 'var(--overlay)',
             backdropFilter: 'blur(8px)',
             display: 'flex',
             alignItems: 'center',
@@ -598,7 +614,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>Create New Assessment</h3>
+              <h3 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>Create a test</h3>
               <button
                 onClick={() => setShowCreateAsmModal(false)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
@@ -609,7 +625,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
 
             <form onSubmit={handleCreateAsm} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <label htmlFor="start-with" style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                <label htmlFor="start-with" style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>
                   Start with
                 </label>
                 <select
@@ -630,7 +646,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                     marginTop: 4,
                   }}
                 >
@@ -644,17 +660,17 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     );
                   })}
                 </select>
-                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
                   You can add and remove questions after you create it.
                 </p>
               </div>
 
               <div>
-                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Assessment Title</label>
+                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Test name</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Backend Lead Coding Benchmark"
+                  placeholder="e.g. Backend developer test"
                   value={asmTitle}
                   onChange={(e) => setAsmTitle(e.target.value)}
                   style={{
@@ -664,14 +680,14 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                     marginTop: 4,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Description</label>
+                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Description</label>
                 <textarea
                   rows={3}
                   placeholder="Goals and instructions for the candidate..."
@@ -684,7 +700,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                     marginTop: 4,
                   }}
                 />
@@ -692,7 +708,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Duration (Minutes)</label>
+                  <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Time limit (minutes)</label>
                   <input
                     type="number"
                     value={duration}
@@ -704,13 +720,13 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       background: 'var(--bg-input)',
                       border: '1px solid var(--border-color)',
                       color: 'var(--text-primary)',
-                      fontSize: 13,
+                      fontSize: 15,
                       marginTop: 4,
                     }}
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Passing Score (%)</label>
+                  <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Score needed to pass (%)</label>
                   <input
                     type="number"
                     value={passingScore}
@@ -722,7 +738,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       background: 'var(--bg-input)',
                       border: '1px solid var(--border-color)',
                       color: 'var(--text-primary)',
-                      fontSize: 13,
+                      fontSize: 15,
                       marginTop: 4,
                     }}
                   />
@@ -730,7 +746,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               </div>
 
               <div>
-                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Associate with Job Posting</label>
+                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Job</label>
                 <select
                   value={jobId}
                   onChange={(e) => setJobId(e.target.value)}
@@ -741,7 +757,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                     marginTop: 4,
                   }}
                 >
@@ -752,6 +768,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   ))}
                 </select>
               </div>
+
+              <AllowPhones checked={phonesAllowed} disabled={loading} onChange={setPhonesAllowed} />
 
               <FormError message={error} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
@@ -764,7 +782,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     background: 'transparent',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-secondary)',
-                    fontSize: 12,
+                    fontSize: 14,
                     cursor: 'pointer',
                   }}
                 >
@@ -777,14 +795,14 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   style={{
                     padding: '8px 16px',
                     borderRadius: 'var(--radius-xs)',
-                    background: 'var(--accent-primary)',
-                    color: '#fff',
+                    background: 'var(--accent-fill)',
+                    color: 'var(--on-accent)',
                     border: 'none',
-                    fontSize: 12,
+                    fontSize: 14,
                     fontWeight: 700,
                   }}
                 >
-                  {loading ? 'Creating...' : 'Create Assessment'}
+                  {loading ? 'Creating...' : 'Create test'}
                 </button>
               </div>
             </form>

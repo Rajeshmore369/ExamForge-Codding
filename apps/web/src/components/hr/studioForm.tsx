@@ -3,7 +3,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 
-export const labelStyle: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' };
+export const labelStyle: React.CSSProperties = { fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' };
 export const inputStyle: React.CSSProperties = {
   width: '100%',
   padding: '8px 10px',
@@ -11,7 +11,7 @@ export const inputStyle: React.CSSProperties = {
   background: 'var(--bg-input)',
   border: '1px solid var(--border-color)',
   color: 'var(--text-primary)',
-  fontSize: 13,
+  fontSize: 15,
   marginTop: 4,
 };
 export const plainButton: React.CSSProperties = {
@@ -23,15 +23,15 @@ export const plainButton: React.CSSProperties = {
   background: 'transparent',
   border: '1px solid var(--border-color)',
   color: 'var(--text-secondary)',
-  fontSize: 12,
+  fontSize: 14,
   fontWeight: 600,
   cursor: 'pointer',
 };
 export const primaryButton: React.CSSProperties = {
   ...plainButton,
-  background: 'var(--accent-primary)',
+  background: 'var(--accent-fill)',
   border: 'none',
-  color: '#fff',
+  color: 'var(--on-accent)',
   fontWeight: 700,
 };
 
@@ -44,7 +44,7 @@ export const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ 
 
 export const FormError: React.FC<{ message: string | null }> = ({ message }) =>
   message ? (
-    <p role="alert" style={{ fontSize: 12, color: 'var(--accent-danger)' }}>
+    <p role="alert" style={{ fontSize: 14, color: 'var(--accent-danger)' }}>
       {message}
     </p>
   ) : null;
@@ -61,7 +61,7 @@ export const StudioModal: React.FC<{ title: string; width: number; onClose: () =
     style={{
       position: 'fixed',
       inset: 0,
-      background: 'rgba(0, 0, 0, 0.75)',
+      background: 'var(--overlay)',
       backdropFilter: 'blur(8px)',
       display: 'flex',
       alignItems: 'center',
@@ -87,7 +87,7 @@ export const StudioModal: React.FC<{ title: string; width: number; onClose: () =
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>{title}</h3>
+        <h3 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>{title}</h3>
         <button onClick={onClose} aria-label="Close" style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
           <X size={20} />
         </button>
@@ -100,7 +100,7 @@ export const StudioModal: React.FC<{ title: string; width: number; onClose: () =
 export const TypeBadge: React.FC<{ mcq: boolean }> = ({ mcq }) => (
   <span
     style={{
-      fontSize: 10,
+      fontSize: 12,
       fontWeight: 700,
       padding: '1px 6px',
       borderRadius: 'var(--radius-xs)',
@@ -110,6 +110,6 @@ export const TypeBadge: React.FC<{ mcq: boolean }> = ({ mcq }) => (
       whiteSpace: 'nowrap',
     }}
   >
-    {mcq ? 'MCQ' : 'CODING'}
+    {mcq ? 'MCQ' : 'Coding'}
   </span>
 );

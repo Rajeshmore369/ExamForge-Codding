@@ -121,6 +121,8 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
   monthly minimum. Set its history window to 1 day, because Neon's history also holds deleted camera pictures.
 - **Resend:** the free plan sends 100 emails a day. Each invitation is one email, and each finished exam sends one to the
   company address. More than that fails and is listed in the audit log as `NOT_SENT`. The Pro plan has no daily limit.
+  To stay free, add everyone with **Add Many** and invite 90 a day. A code works for 7 days, so 400 students need 5 days,
+  and the exam must be before the first codes expire.
 
 ## Go-live checklist
 
@@ -141,7 +143,7 @@ Before real students:
       bank and its answers on GitHub
 - [ ] Neon is on the Launch plan, and Resend can send enough emails
 - [ ] The code server passes `check-runner.sh` with the full size
-- [ ] Students are told about the camera, the pictures and how long they are kept, and agree to it
+- [ ] The text that students agree to before the camera opens is right for your exam. The report shows when each one agreed
 
 Stop inviting students if exams do not start, answers are not saved, or `check-runner.sh` fails.
 

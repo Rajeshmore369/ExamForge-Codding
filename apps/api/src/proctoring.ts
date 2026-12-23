@@ -52,6 +52,8 @@ type ReportedType = keyof typeof RULES;
 
 export const proctoringEventSchema = z.strictObject({
   sessionId: z.string().optional(),
+  /** Made by the browser for each event, so that an event sent twice counts once. */
+  eventId: z.uuid().optional(),
   type: z.enum(Object.keys(RULES) as [ReportedType, ...ReportedType[]]),
   evidenceBase64: z
     .string()
@@ -107,6 +109,9 @@ const incidentOf = (type: ProctoringEventType) => (type === 'WINDOW_BLUR' ? 'TAB
 export function recordEvent(session: ExamSession, input: z.infer<typeof proctoringEventSchema>): number {
   const proctoring = session.proctoringSession;
   const now = Date.now();
+  const { eventId } = input;
+  // A phone that sleeps can lose the answer to an event that arrived here, and then sends the event again.
+  if (eventId && proctoring.events.some((e) => e.metadata?.eventId === eventId)) return proctoring.strikes;
   const repeated = proctoring.events.some(
     (e) => incidentOf(e.type) === incidentOf(input.type) && now - Date.parse(e.occurredAt) < SAME_INCIDENT_MS,
   );
@@ -130,6 +135,7 @@ export function recordEvent(session: ExamSession, input: z.infer<typeof proctori
       metadata: {
         message: input.detail?.action === 'COVERED' ? 'Camera picture is black, so no face can be seen' : rule.message,
         ...input.detail,
+        ...(eventId && { eventId }),
         ...(rule.strike && { strike: proctoring.strikes }),
       },
       occurredAt: new Date(now).toISOString(),

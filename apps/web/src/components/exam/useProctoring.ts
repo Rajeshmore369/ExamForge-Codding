@@ -3,12 +3,17 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_STRIKES, ProctoringEventType, ProctoringSession } from '@platform/shared';
 import { api, ApiError, ProctoringDetail } from '../../lib/api';
+import { isTouchDevice } from '../../lib/device';
 import { ClientProctoringEngine, ProctoringTelemetry } from '../../lib/proctoringEngine';
 
 const HEARTBEAT_MS = 10_000;
 const NOTICE_MS = 8000;
 // Losing focus and hiding the tab arrive as separate browser events. Waiting shows which of the two it was.
 const FOCUS_LOSS_DELAY_MS = 300;
+// On a phone, brushing the notification bar takes focus for a moment.
+const TOUCH_FOCUS_LOSS_DELAY_MS = 2000;
+// How long a phone gets to turn the camera back on by itself after the candidate returns.
+const RECOVERY_MS = 1000;
 // A person does not type this many characters in one input event.
 const MAX_TYPED_AT_ONCE = 80;
 
@@ -96,7 +101,7 @@ export function useProctoring({ sessionId, initial, videoRef, editorRef, beforeR
     (type: ProctoringEventType, detail?: ProctoringDetail) => {
       if (stopped.current || strikesRef.current >= MAX_STRIKES) return;
       if (['NO_FACE', 'MULTIPLE_FACES', 'VOICE_DETECTED'].includes(type)) setNotice(MESSAGES[type]!);
-      queue.current.push({ sessionId, type, detail, evidenceBase64: engineRef.current?.captureSnapshot() });
+      queue.current.push({ sessionId, eventId: crypto.randomUUID(), type, detail, evidenceBase64: engineRef.current?.captureSnapshot() });
       void flush();
     },
     [sessionId, flush],
@@ -178,7 +183,7 @@ export function useProctoring({ sessionId, initial, videoRef, editorRef, beforeR
       timer = setTimeout(() => {
         // The browser's own camera permission question also takes focus.
         if (!document.hidden && !document.hasFocus() && !connectingRef.current) leave('WINDOW_BLUR');
-      }, FOCUS_LOSS_DELAY_MS);
+      }, isTouchDevice() ? TOUCH_FOCUS_LOSS_DELAY_MS : FOCUS_LOSS_DELAY_MS);
     };
     const onFocus = () => {
       clearTimeout(timer);
@@ -234,7 +239,10 @@ export function useProctoring({ sessionId, initial, videoRef, editorRef, beforeR
       e.preventDefault();
       if (!e.repeat) report('DEVTOOLS_ATTEMPT');
     };
-    const onContextMenu = (e: Event) => e.preventDefault();
+    // On a phone, a long press selects text in the editor. Blocking its menu would block selecting as well.
+    const onContextMenu = (e: Event) => {
+      if (!(inEditor(e) && isTouchDevice())) e.preventDefault();
+    };
 
     const listeners: [string, (e: any) => void][] = [
       ['copy', onCopyOrCut],
@@ -252,19 +260,68 @@ export function useProctoring({ sessionId, initial, videoRef, editorRef, beforeR
   }, [report, editorRef]);
 
   /** Refuses a change that adds more text at once than a person can type, such as from a browser extension. */
-  const acceptsChange = (before: string, after: string, inputType?: string): boolean => {
+  const acceptsChange = (before: string, after: string, inputType?: string, caret = 0): boolean => {
     const known = ['insertFromPaste', 'insertFromDrop', 'historyUndo', 'historyRedo'].includes(inputType ?? '');
     const added = after.length - before.length;
     if (known || added <= MAX_TYPED_AT_ONCE) return true;
+    // Phone keyboards have their own paste button, which does not send a paste event.
+    const own = ownClipboard.current;
+    if (own && added <= own.length && after.slice(0, caret).endsWith(own)) return true;
     report('COPY_PASTE_ATTEMPT', { action: 'INSERT', count: Math.min(added, 100_000) });
     return false;
   };
 
-  const reconnect = async () => {
+  const reconnect = useCallback(async () => {
     setConnecting(true);
     await engineRef.current?.connect();
     setConnecting(false);
-  };
+  }, []);
+
+  // A phone turns the camera off when the candidate leaves, and may not turn it on again.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onVisibility = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      timer = setTimeout(() => {
+        const engine = engineRef.current;
+        if (engine && !connectingRef.current && !engine.devicesLive()) void reconnect();
+      }, RECOVERY_MS);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [reconnect]);
+
+  // Keeps the screen on, because a phone that locks itself counts as leaving the page. The browser lets go of this
+  // each time the page is hidden.
+  useEffect(() => {
+    let lock: WakeLockSentinel | undefined;
+    let over = false;
+    const keepOn = async () => {
+      if (document.hidden || !('wakeLock' in navigator)) return;
+      const next = await navigator.wakeLock.request('screen').catch(() => undefined);
+      if (over) void next?.release();
+      else lock = next;
+    };
+    void keepOn();
+    document.addEventListener('visibilitychange', keepOn);
+    return () => {
+      over = true;
+      document.removeEventListener('visibilitychange', keepOn);
+      void lock?.release();
+    };
+  }, []);
+
+  // The back button or back swipe would leave the exam. It stays on this page instead.
+  useEffect(() => {
+    const stay = () => window.history.pushState(window.history.state, '');
+    stay();
+    window.addEventListener('popstate', stay);
+    return () => window.removeEventListener('popstate', stay);
+  }, []);
 
   return {
     strikes,

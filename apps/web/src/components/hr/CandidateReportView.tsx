@@ -22,7 +22,8 @@ import {
   Check,
   Eye,
 } from 'lucide-react';
-import { CandidateReport, CODE_LANGUAGES, CodeLanguage, MonitoringGapReason, ProctoringEvent, isMcq } from '@platform/shared';
+import { inWords } from '../../lib/words';
+import { CandidateReport, CODE_LANGUAGES, CodeLanguage, MonitoringGapReason, ProctoringEvent, isMcq, ProctoringEventType } from '@platform/shared';
 import { McqAnswerReview } from './McqAnswerReview';
 
 const GAP_LABELS: Record<MonitoringGapReason, string> = {
@@ -38,6 +39,18 @@ interface CandidateReportViewProps {
   onBack: () => void;
   onUpdateDecision: (candidateId: string, decision: { status?: string; notes?: string }) => Promise<void>;
 }
+
+const EVENT_LABELS: Partial<Record<ProctoringEventType, string>> = {
+  NO_FACE: 'No face',
+  MULTIPLE_FACES: 'More than one face',
+  CAMERA_DISABLED: 'Camera or microphone off',
+  VOICE_DETECTED: 'Speech',
+  TAB_SWITCH: 'Left the exam tab',
+  WINDOW_BLUR: 'Moved to another window',
+  FULLSCREEN_EXIT: 'Left full screen',
+  COPY_PASTE_ATTEMPT: 'Copy or paste',
+  DEVTOOLS_ATTEMPT: 'Developer tools',
+};
 
 export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
   report,
@@ -117,7 +130,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            fontSize: 13,
+            fontSize: 15,
             fontWeight: 700,
           }}
         >
@@ -137,52 +150,50 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             background: 'transparent',
             border: 'none',
             color: 'var(--text-secondary)',
-            fontSize: 13,
+            fontSize: 15,
             fontWeight: 600,
             cursor: 'pointer',
           }}
         >
-          <ChevronLeft size={16} /> Back to Pipeline
+          <ChevronLeft size={16} /> Back to candidates
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Status:</span>
+          <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Status:</span>
           <span
             style={{
               padding: '3px 8px',
               borderRadius: 'var(--radius-xs)',
-              fontSize: 11,
-              fontWeight: 800,
-              fontFamily: 'monospace',
-              textTransform: 'uppercase',
+              fontSize: 13,
+              fontWeight: 700,
               background:
                 decisionStatus === 'SHORTLISTED'
-                  ? 'rgba(16, 185, 129, 0.15)'
+                  ? 'var(--tint-success)'
                   : decisionStatus === 'RE_EXAM_REQUESTED'
-                  ? 'rgba(245, 158, 11, 0.15)'
+                  ? 'var(--tint-warning)'
                   : decisionStatus === 'REJECTED'
-                  ? 'rgba(239, 68, 68, 0.15)'
+                  ? 'var(--tint-danger)'
                   : 'var(--bg-input)',
               color:
                 decisionStatus === 'SHORTLISTED'
-                  ? '#34d399'
+                  ? 'var(--text-success)'
                   : decisionStatus === 'RE_EXAM_REQUESTED'
-                  ? '#fbbf24'
+                  ? 'var(--text-warning)'
                   : decisionStatus === 'REJECTED'
-                  ? '#f87171'
+                  ? 'var(--text-danger)'
                   : 'var(--text-secondary)',
               border: `1px solid ${
                 decisionStatus === 'SHORTLISTED'
-                  ? 'rgba(16, 185, 129, 0.3)'
+                  ? 'var(--line-success)'
                   : decisionStatus === 'RE_EXAM_REQUESTED'
-                  ? 'rgba(245, 158, 11, 0.3)'
+                  ? 'var(--line-warning)'
                   : decisionStatus === 'REJECTED'
-                  ? 'rgba(239, 68, 68, 0.3)'
+                  ? 'var(--line-danger)'
                   : 'var(--border-color)'
               }`,
             }}
           >
-            {decisionStatus}
+            {decisionStatus === 'RE_EXAM_REQUESTED' ? 'Asked to retake' : inWords(decisionStatus)}
           </span>
         </div>
       </div>
@@ -206,13 +217,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               width: 44,
               height: 44,
               borderRadius: 'var(--radius-xs)',
-              background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+              background: 'var(--bg-active)',
               border: '1px solid var(--border-color)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: 16,
-              fontWeight: 800,
+              fontSize: 18,
+              fontWeight: 700,
               color: 'var(--text-primary)',
               boxShadow: 'var(--card-shadow)',
             }}
@@ -224,18 +235,17 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h1 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+              <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
                 {report.candidate.name}
               </h1>
               <code
                 style={{
-                  fontSize: 11,
+                  fontSize: 13,
                   padding: '2px 6px',
                   borderRadius: 'var(--radius-xs)',
                   background: 'var(--bg-input)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-muted)',
-                  fontFamily: 'monospace',
                 }}
               >
                 {report.assignment.secretCode}
@@ -243,22 +253,26 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               {report.session.proctoringSession.endedByStrikes && (
                 <span
                   style={{
-                    fontSize: 10,
-                    fontWeight: 800,
+                    fontSize: 12,
+                    fontWeight: 700,
                     padding: '2px 6px',
                     borderRadius: 'var(--radius-xs)',
-                    background: 'rgba(239, 68, 68, 0.15)',
-                    border: '1px solid #ef4444',
-                    color: '#f87171',
-                    fontFamily: 'monospace',
+                    background: 'var(--tint-danger)',
+                    border: '1px solid var(--accent-danger)',
+                    color: 'var(--text-danger)',
                   }}
                 >
-                  5-STRIKE TERMINATED
+                  Ended after 5 warnings
                 </span>
               )}
             </div>
-            <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              {report.candidate.email} • {report.job?.title || 'Senior Full-Stack Engineer'} • {report.assessment.title}
+            <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 2 }}>
+              {report.candidate.email} • {report.job && `${report.job.title} • `}{report.assessment.title}
+            </p>
+            <p style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 2 }}>
+              {report.session.consent
+                ? `Agreed to camera, microphone and pictures on ${new Date(report.session.consent.givenAt).toLocaleString()} (text of ${report.session.consent.version})`
+                : 'No agreement to camera, microphone and pictures was saved'}
             </p>
           </div>
         </div>
@@ -266,61 +280,59 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
         {/* KPIs */}
         <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
-              Technical Score
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>
+              Score
             </div>
             <div
               style={{
-                fontSize: 18,
-                fontWeight: 800,
+                fontSize: 20,
+                fontWeight: 700,
                 color: report.summary.passed ? 'var(--accent-success)' : 'var(--accent-danger)',
-                fontFamily: 'monospace',
               }}
             >
               {report.summary.finalScore} / {report.summary.maxScore}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              {report.summary.passed ? 'Passed Benchmark' : 'Below Passing'}
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {report.summary.passed ? 'Passed' : 'Did not pass'}
             </div>
           </div>
 
           <div style={{ height: 28, width: 1, background: 'var(--border-color)' }} />
 
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
-              Proctor Trust
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>
+              Trust
             </div>
             <div
               style={{
-                fontSize: 18,
-                fontWeight: 800,
+                fontSize: 20,
+                fontWeight: 700,
                 color: isHighRisk ? 'var(--accent-danger)' : 'var(--accent-success)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 4,
-                fontFamily: 'monospace',
               }}
             >
               {isHighRisk ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />}
               {trustScore}%
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              {isHighRisk ? 'Flagged Risk' : 'Verified Audio/Vision'}
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {isHighRisk ? 'Please check' : 'Nothing unusual'}
             </div>
           </div>
 
           <div style={{ height: 28, width: 1, background: 'var(--border-color)' }} />
 
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
-              Time Spent
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 700 }}>
+              Time taken
             </div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>
               {report.summary.timeSpentMinutes} min
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-              of {report.assessment.durationMinutes}m allowed
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              of {report.assessment.durationMinutes} min
             </div>
           </div>
         </div>
@@ -355,7 +367,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               background: 'var(--bg-card)',
               border: '1px solid var(--border-color)',
               color: 'var(--text-primary)',
-              fontSize: 12,
+              fontSize: 14,
             }}
           />
           <button
@@ -368,11 +380,11 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               background: 'var(--bg-card)',
               border: '1px solid var(--border-color)',
               color: 'var(--text-secondary)',
-              fontSize: 11,
+              fontSize: 13,
               fontWeight: 600,
             }}
           >
-            Save Note
+            Save note
           </button>
         </div>
 
@@ -388,16 +400,16 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               gap: 6,
               padding: '7px 14px',
               borderRadius: 'var(--radius-xs)',
-              background: decisionStatus === 'SHORTLISTED' ? '#059669' : 'var(--accent-success)',
+              background: 'var(--success-fill)',
               color: '#fff',
               border: 'none',
-              fontSize: 12,
+              fontSize: 14,
               fontWeight: 700,
               boxShadow: decisionStatus === 'SHORTLISTED' ? 'var(--glow-green)' : 'none',
             }}
           >
             <ThumbsUp size={14} />
-            <span>Shortlist Candidate</span>
+            <span>Shortlist</span>
           </button>
 
           <button
@@ -412,13 +424,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               borderRadius: 'var(--radius-xs)',
               background: 'var(--bg-card)',
               border: '1px solid var(--accent-warning)',
-              color: '#fbbf24',
-              fontSize: 12,
+              color: 'var(--text-warning)',
+              fontSize: 14,
               fontWeight: 700,
             }}
           >
             <RotateCcw size={14} />
-            <span>Request Re-Exam</span>
+            <span>Ask to retake</span>
           </button>
 
           <button
@@ -433,13 +445,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               borderRadius: 'var(--radius-xs)',
               background: 'var(--bg-card)',
               border: '1px solid var(--accent-danger)',
-              color: '#f87171',
-              fontSize: 12,
+              color: 'var(--text-danger)',
+              fontSize: 14,
               fontWeight: 700,
             }}
           >
             <ThumbsDown size={14} />
-            <span>Reject Candidate</span>
+            <span>Reject</span>
           </button>
         </div>
       </div>
@@ -455,15 +467,14 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             padding: '7px 14px',
             borderRadius: 'var(--radius-xs)',
             border: 'none',
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: 700,
             cursor: 'pointer',
             background: activeTab === 'proctoring' ? 'var(--bg-card)' : 'transparent',
             color: activeTab === 'proctoring' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-            boxShadow: activeTab === 'proctoring' ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
-          }}
+                      }}
         >
-          <ShieldCheck size={14} /> Proctoring Audit Log ({report.session.proctoringSession.events.length})
+          <ShieldCheck size={14} /> Timeline ({report.session.proctoringSession.events.length})
         </button>
         <button
           onClick={() => setActiveTab('code')}
@@ -474,13 +485,12 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             padding: '7px 14px',
             borderRadius: 'var(--radius-xs)',
             border: 'none',
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: 700,
             cursor: 'pointer',
             background: activeTab === 'code' ? 'var(--bg-card)' : 'transparent',
             color: activeTab === 'code' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-            boxShadow: activeTab === 'code' ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
-          }}
+                      }}
         >
           <FileCode size={14} /> Answers ({Object.keys(submissions).length})
         </button>
@@ -493,36 +503,35 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             padding: '7px 14px',
             borderRadius: 'var(--radius-xs)',
             border: 'none',
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: 700,
             cursor: 'pointer',
             background: activeTab === 'evidence' ? 'var(--bg-card)' : 'transparent',
             color: activeTab === 'evidence' ? 'var(--accent-primary)' : 'var(--text-secondary)',
-            boxShadow: activeTab === 'evidence' ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
-          }}
+                      }}
         >
-          <Camera size={14} /> Evidence Visual Snapshots ({report.session.proctoringSession.events.filter((e) => e.evidenceUrl).length})
+          <Camera size={14} /> Pictures ({report.session.proctoringSession.events.filter((e) => e.evidenceUrl).length})
         </button>
       </div>
 
       {/* Tab 1: AI Proctoring Audit */}
       {activeTab === 'proctoring' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 16 }}>
+        <div className="side-by-side" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
           {/* Incident Timeline */}
           <div className="glass-panel" style={{ padding: '20px', borderRadius: 'var(--radius-sm)' }}>
-            <h3 style={{ fontSize: 14, fontWeight: 800, marginBottom: 4, color: 'var(--text-primary)' }}>
-              Proctoring Telemetry Timeline
+            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4, color: 'var(--text-primary)' }}>
+              Timeline
             </h3>
-            <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 16 }}>
-              Chronological log of focus events, computer vision alerts, and audio spikes.
+            <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 16 }}>
+              Each time the candidate left the page, or the camera or microphone noticed something.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {report.session.proctoringSession.events.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--accent-success)' }}>
                   <CheckCircle2 size={32} style={{ margin: '0 auto 8px' }} />
-                  <p style={{ fontWeight: 700, fontSize: 14 }}>100% Clean Proctoring Audit</p>
-                  <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  <p style={{ fontWeight: 700, fontSize: 15 }}>Nothing unusual</p>
+                  <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                     No tab switches, multiple faces, or background speech detected.
                   </p>
                 </div>
@@ -537,7 +546,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                         padding: '10px 14px',
                         borderRadius: 'var(--radius-xs)',
                         background: 'var(--bg-input)',
-                        border: `1px solid ${isCrit ? 'rgba(239, 68, 68, 0.4)' : isHigh ? 'rgba(245, 158, 11, 0.4)' : 'var(--border-color)'}`,
+                        border: `1px solid ${isCrit ? 'var(--line-danger)' : isHigh ? 'var(--line-warning)' : 'var(--border-color)'}`,
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
@@ -553,7 +562,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: isCrit ? '#f87171' : isHigh ? '#fbbf24' : 'var(--text-secondary)',
+                            color: isCrit ? 'var(--text-danger)' : isHigh ? 'var(--text-warning)' : 'var(--text-secondary)',
                             border: '1px solid var(--border-color)',
                           }}
                         >
@@ -568,24 +577,22 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
 
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{evt.type.replace(/_/g, ' ')}</strong>
+                            <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>{EVENT_LABELS[evt.type] ?? inWords(evt.type)}</strong>
                             <span
                               style={{
-                                fontSize: 9,
-                                fontWeight: 800,
+                                fontSize: 12,
+                                fontWeight: 700,
                                 padding: '1px 5px',
                                 borderRadius: 'var(--radius-xs)',
-                                textTransform: 'uppercase',
-                                background: isCrit ? 'rgba(239, 68, 68, 0.2)' : isHigh ? 'rgba(245, 158, 11, 0.2)' : 'var(--bg-card)',
-                                color: isCrit ? '#f87171' : isHigh ? '#fbbf24' : 'var(--text-muted)',
-                                fontFamily: 'monospace',
+                                background: isCrit ? 'var(--tint-danger)' : isHigh ? 'var(--tint-warning)' : 'var(--bg-card)',
+                                color: isCrit ? 'var(--text-danger)' : isHigh ? 'var(--text-warning)' : 'var(--text-muted)',
                               }}
                             >
-                              {evt.severity}
+                              {inWords(evt.severity)}
                             </span>
                           </div>
-                          <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
-                            {evt.metadata?.message ? String(evt.metadata.message) : 'Incident telemetry recorded.'}
+                          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
+                            {evt.metadata?.message ? String(evt.metadata.message) : 'Noticed during the exam.'}
                           </p>
                         </div>
                       </div>
@@ -603,7 +610,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                               background: 'var(--bg-card)',
                               border: '1px solid var(--border-color)',
                               color: 'var(--accent-primary)',
-                              fontSize: 11,
+                              fontSize: 13,
                               fontWeight: 600,
                               cursor: 'pointer',
                             }}
@@ -611,7 +618,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                             <Eye size={12} /> Frame
                           </button>
                         )}
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                        <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                           {new Date(evt.occurredAt).toLocaleTimeString()}
                         </span>
                       </div>
@@ -622,17 +629,22 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Violation Matrix */}
+          {/* Right Column: How often */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="glass-panel" style={{ padding: '16px', borderRadius: 'var(--radius-sm)' }}>
-              <h4 style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Time Monitored
+              <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
+                Time watched
               </h4>
-              <strong style={{ fontSize: 20, color: monitoring.coveragePercent! < 90 ? '#f87171' : 'var(--text-primary)' }}>
+              <strong style={{ fontSize: 20, color: monitoring.coveragePercent! < 90 ? 'var(--text-danger)' : 'var(--text-primary)' }}>
                 {monitoring.coveragePercent}%
               </strong>
+              {report.session.hardwareChecks?.phone && (
+                <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 8 }}>
+                  Taken on a phone. A phone hides more from proctoring than a laptop does.
+                </p>
+              )}
               {monitoring.gaps.length > 0 && (
-                <ul style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 16, marginTop: 8 }}>
+                <ul style={{ fontSize: 14, color: 'var(--text-secondary)', paddingLeft: 16, marginTop: 8 }}>
                   {monitoring.gaps.map((gap) => (
                     <li key={gap.from}>
                       {new Date(gap.from).toLocaleTimeString()}: {GAP_LABELS[gap.reason]} for{' '}
@@ -643,33 +655,33 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               )}
             </div>
             <div className="glass-panel" style={{ padding: '16px', borderRadius: 'var(--radius-sm)' }}>
-              <h4 style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Violation Matrix
+              <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 12 }}>
+                How often
               </h4>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {[
-                  { label: 'Tab Switches', count: report.session.proctoringSession.violationsCount.tabSwitches },
-                  { label: 'Multiple Faces', count: report.session.proctoringSession.violationsCount.multipleFaces },
-                  { label: 'No Face in Frame', count: report.session.proctoringSession.violationsCount.noFace },
-                  { label: 'Audio / Speech Spikes', count: report.session.proctoringSession.violationsCount.audioAnomalies },
-                  { label: 'Window Blurs', count: report.session.proctoringSession.violationsCount.windowBlurs },
-                  { label: 'Fullscreen Exits', count: report.session.proctoringSession.violationsCount.fullscreenExits },
-                  { label: 'Copy / Paste Attempts', count: report.session.proctoringSession.violationsCount.copyPastes },
-                  { label: 'Camera / Mic Interruptions', count: report.session.proctoringSession.violationsCount.cameraInterruptions },
-                  { label: 'Developer Tools Attempts', count: report.session.proctoringSession.violationsCount.devtoolsAttempts },
+                  { label: 'Left the exam tab', count: report.session.proctoringSession.violationsCount.tabSwitches },
+                  { label: 'More than one face', count: report.session.proctoringSession.violationsCount.multipleFaces },
+                  { label: 'No face', count: report.session.proctoringSession.violationsCount.noFace },
+                  { label: 'Speech', count: report.session.proctoringSession.violationsCount.audioAnomalies },
+                  { label: 'Moved to another window', count: report.session.proctoringSession.violationsCount.windowBlurs },
+                  { label: 'Left full screen', count: report.session.proctoringSession.violationsCount.fullscreenExits },
+                  { label: 'Copy or paste', count: report.session.proctoringSession.violationsCount.copyPastes },
+                  { label: 'Camera or microphone off', count: report.session.proctoringSession.violationsCount.cameraInterruptions },
+                  { label: 'Developer tools', count: report.session.proctoringSession.violationsCount.devtoolsAttempts },
                 ].map((item, idx) => (
                   <div
                     key={idx}
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
-                      fontSize: 12,
+                      fontSize: 14,
                       padding: '4px 0',
                       borderBottom: '1px solid var(--border-subtle)',
                     }}
                   >
                     <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
-                    <strong style={{ color: item.count > 0 ? '#f87171' : 'var(--text-muted)', fontFamily: 'monospace' }}>
+                    <strong style={{ color: item.count > 0 ? 'var(--text-danger)' : 'var(--text-muted)' }}>
                       {item.count}
                     </strong>
                   </div>
@@ -682,7 +694,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
 
       {/* Tab 2: Code Submissions */}
       {activeTab === 'code' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 16 }}>
+        <div className="side-by-side" style={{ gridTemplateColumns: '260px minmax(0, 1fr)' }}>
           {/* Questions Selector */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {report.assessment.questions.map((q, idx) => {
@@ -702,14 +714,14 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-primary)', fontFamily: 'monospace' }}>
-                      Q{idx + 1} • {isMcq(q) ? 'MCQ' : 'Coding'} • {q.difficulty}
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-primary)' }}>
+                      Q{idx + 1}, {isMcq(q) ? 'MCQ' : 'coding'}, {q.difficulty.toLowerCase()}
                     </span>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: sub ? 'var(--accent-success)' : 'var(--text-muted)', fontFamily: 'monospace' }}>
-                      {sub ? `${sub.score}/${q.marks} Pts` : 'No Answer'}
+                    <span style={{ fontSize: 13, fontWeight: 700, color: sub ? 'var(--accent-success)' : 'var(--text-muted)' }}>
+                      {sub ? `${sub.score}/${q.marks} marks` : 'No answer'}
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{q.title}</div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{q.title}</div>
                 </div>
               );
             })}
@@ -719,23 +731,23 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           <div className="glass-panel" style={{ padding: '18px', borderRadius: 'var(--radius-sm)', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: 10 }}>
               <div>
-                <h3 style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
                   {currentQuestion?.title}
                 </h3>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   {currentSubmission?.language && <>Language: <strong>{CODE_LANGUAGES[currentSubmission.language as CodeLanguage] ?? currentSubmission.language}</strong> • </>}Status:{' '}
-                  <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? '#34d399' : '#f87171' }}>
-                    {currentSubmission?.status || 'NOT_SUBMITTED'}
+                  <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? 'var(--text-success)' : 'var(--text-danger)' }}>
+                    {inWords(currentSubmission?.status || 'NOT_SUBMITTED')}
                   </strong>
                 </span>
               </div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--accent-success)', fontFamily: 'monospace' }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
                 Score: {currentSubmission?.score || 0} / {currentQuestion?.marks || 0}
               </div>
             </div>
 
             {currentSubmission?.autoSubmitted && (
-              <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                 The candidate did not press Submit for this code. It was saved while they typed and graded when the exam ended.
               </p>
             )}
@@ -750,7 +762,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 12,
+                    fontSize: 14,
                     lineHeight: 1.5,
                     overflowX: 'auto',
                     fontFamily: 'JetBrains Mono, monospace',
@@ -761,8 +773,8 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
 
                 {currentSubmission.testCaseResults && currentSubmission.testCaseResults.length > 0 && (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6, textTransform: 'uppercase' }}>
-                      Test Case Suite Breakdown:
+                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+                      Test cases
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {currentSubmission.testCaseResults.map((res, i) => (
@@ -775,16 +787,16 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                             border: '1px solid var(--border-color)',
                             display: 'flex',
                             justifyContent: 'space-between',
-                            fontSize: 11,
+                            fontSize: 13,
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            {res.passed ? <CheckCircle2 size={13} color="#10b981" /> : <XCircle size={13} color="#ef4444" />}
-                            <span style={{ color: 'var(--text-primary)' }}>Case #{i + 1} {res.hidden ? '(Hidden Evaluator)' : '(Public Sample)'}</span>
+                            {res.passed ? <CheckCircle2 size={13} color="var(--text-success)" /> : <XCircle size={13} color="var(--text-danger)" />}
+                            <span style={{ color: 'var(--text-primary)' }}>Case #{i + 1} {res.hidden ? '(hidden)' : ''}</span>
                           </div>
-                          <div style={{ display: 'flex', gap: 12, fontFamily: 'monospace' }}>
+                          <div style={{ display: 'flex', gap: 12 }}>
                             <span style={{ color: 'var(--text-muted)' }}>Expected: <code>{res.expectedOutput}</code></span>
-                            <span style={{ color: res.passed ? '#34d399' : '#f87171' }}>Actual: <code style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{res.actualOutput}</code></span>
+                            <span style={{ color: res.passed ? 'var(--text-success)' : 'var(--text-danger)' }}>Actual: <code style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{res.actualOutput}</code></span>
                           </div>
                         </div>
                       ))}
@@ -807,14 +819,14 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           <div className="glass-panel" style={{ padding: '20px', borderRadius: 'var(--radius-sm)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div>
-                <h3 style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>
-                  Camera Pictures
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Pictures
                 </h3>
-                <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                   Taken by the candidate's browser when a proctoring event happened. The browser can be tampered with, so treat these as signals to review and not as proof. Each picture is deleted 1 day after it was taken.
                 </p>
                 {deletedPictures > 0 && (
-                  <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>
+                  <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 6 }}>
                     {deletedPictures === 1 ? '1 picture has' : `${deletedPictures} pictures have`} already been deleted. The events stay in the timeline.
                   </p>
                 )}
@@ -830,7 +842,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                     key={evt.id || idx}
                     style={{
                       borderRadius: 'var(--radius-xs)',
-                      border: `1px solid ${evt.severity === 'CRITICAL' ? 'rgba(239, 68, 68, 0.5)' : 'var(--border-color)'}`,
+                      border: `1px solid ${evt.severity === 'CRITICAL' ? 'var(--line-danger)' : 'var(--border-color)'}`,
                       background: 'var(--bg-input)',
                       overflow: 'hidden',
                       cursor: 'pointer',
@@ -863,16 +875,15 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                           position: 'absolute',
                           top: 8,
                           left: 8,
-                          fontSize: 9,
-                          fontWeight: 800,
+                          fontSize: 12,
+                          fontWeight: 700,
                           padding: '2px 6px',
                           borderRadius: 'var(--radius-xs)',
                           background: 'rgba(0,0,0,0.85)',
                           color: evt.severity === 'CRITICAL' ? '#f87171' : '#fbbf24',
-                          fontFamily: 'monospace',
                         }}
                       >
-                        {evt.type.replace(/_/g, ' ')}
+                        {EVENT_LABELS[evt.type] ?? inWords(evt.type)}
                       </span>
                       <button
                         style={{
@@ -881,7 +892,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                           right: 8,
                           background: 'rgba(0,0,0,0.7)',
                           border: 'none',
-                          color: '#fff',
+                          color: 'var(--text-primary)',
                           padding: 4,
                           borderRadius: 'var(--radius-xs)',
                           cursor: 'pointer',
@@ -893,12 +904,12 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
 
                     <div style={{ padding: 10 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>{evt.type.replace(/_/g, ' ')}</strong>
-                        <span style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                        <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>{EVENT_LABELS[evt.type] ?? inWords(evt.type)}</strong>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           {new Date(evt.occurredAt).toLocaleTimeString()}
                         </span>
                       </div>
-                      <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
                         {evt.metadata?.message ? String(evt.metadata.message) : 'Telemetry visual captured.'}
                       </p>
                     </div>
@@ -939,10 +950,10 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div>
-                <h3 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>
+                <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
                   Camera picture • {selectedEvidenceModal.type.replace(/_/g, ' ')}
                 </h3>
-                <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   Recorded at {new Date(selectedEvidenceModal.occurredAt).toLocaleString()}
                 </span>
               </div>
@@ -968,7 +979,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               )}
             </div>
 
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', background: 'var(--bg-input)', padding: 10, borderRadius: 'var(--radius-xs)' }}>
+            <div style={{ fontSize: 14, color: 'var(--text-secondary)', background: 'var(--bg-input)', padding: 10, borderRadius: 'var(--radius-xs)' }}>
               <strong>What happened:</strong> {String(selectedEvidenceModal.metadata?.message ?? 'None')}
             </div>
           </div>
