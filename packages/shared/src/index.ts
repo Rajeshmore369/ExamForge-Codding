@@ -246,6 +246,7 @@ export interface ExamSession {
   startedAt?: string;
   expiresAt?: string;
   submittedAt?: string;
+  serverTime?: string; // Set on responses, so the browser can correct for its own clock
   submissions: Record<string, Submission>; // questionId -> Submission
   proctoringSession: ProctoringSession;
   totalScore?: number;

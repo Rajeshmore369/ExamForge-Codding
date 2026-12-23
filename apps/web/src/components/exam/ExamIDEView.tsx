@@ -101,7 +101,12 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   });
 
   // Remaining Timer (in seconds)
-  const [secondsRemaining, setSecondsRemaining] = useState(assessment.durationMinutes * 60);
+  // The server sets the deadline. Its clock is used too, so a wrong clock on this device does not matter.
+  const [deadline] = useState(
+    () => Date.now() + Date.parse(session.expiresAt ?? '') - Date.parse(session.serverTime ?? ''),
+  );
+  const secondsLeft = useCallback(() => Math.max(0, Math.ceil((deadline - Date.now()) / 1000)), [deadline]);
+  const [secondsRemaining, setSecondsRemaining] = useState(secondsLeft);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -123,7 +128,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
       initialMap[q.id] =
         q.starterCode?.[language] ||
         q.starterCode?.javascript ||
-        `function solution(input) {\n  // Write solution here\n  return input;\n}`;
+        `function solution(input) {\n  // Write solution here\n}`;
     });
     setCodeMap(initialMap);
   }, [assessment]);
@@ -322,19 +327,17 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
     if (isAutoTerminating) return;
 
     const timer = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          cleanupHardwareAndStreams();
-          onFinishExam();
-          return 0;
-        }
-        return prev - 1;
-      });
+      const left = secondsLeft();
+      setSecondsRemaining(left);
+      if (left === 0) {
+        clearInterval(timer);
+        cleanupHardwareAndStreams();
+        onFinishExam();
+      }
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isAutoTerminating, onFinishExam, cleanupHardwareAndStreams]);
+  }, [isAutoTerminating, onFinishExam, cleanupHardwareAndStreams, secondsLeft]);
 
   const currentCode =
     codeMap[currentQuestion.id] ||
@@ -1135,9 +1138,11 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                             <span style={{ color: tc.passed ? '#34d399' : '#f87171', fontWeight: 500 }}>
                               {tc.passed ? '✓' : '✗'} Case #{idx + 1} {tc.hidden ? '(Hidden)' : ''}
                             </span>
-                            <span style={{ color: '#94a3b8' }}>
-                              Output: <code style={{ color: '#f1f5f9' }}>{tc.actualOutput}</code>
-                            </span>
+                            {!tc.hidden && (
+                              <span style={{ color: '#94a3b8' }}>
+                                Output: <code style={{ color: '#f1f5f9' }}>{tc.actualOutput}</code>
+                              </span>
+                            )}
                           </div>
                         ))}
                       </div>

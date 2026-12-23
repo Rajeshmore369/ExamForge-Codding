@@ -173,7 +173,7 @@ export const api = {
     }),
 
   submitCompleteExam: (sessionId: string) =>
-    request<{ session: ExamSession; report: CandidateReport }>(`/exam/${sessionId}/submit`, {
+    request<{ session: ExamSession }>(`/exam/${sessionId}/submit`, {
       method: 'POST',
     }),
 

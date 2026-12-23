@@ -19,6 +19,19 @@ import {
   startExamSession,
   startStaffSession,
 } from './auth';
+import {
+  candidateAssessment,
+  candidateResult,
+  candidateSession,
+  candidateSubmission,
+  evaluateExclusively,
+  finishExam,
+  finishIfExpired,
+  issueAssignment,
+  isRunning,
+  pendingEvaluation,
+  sessionFor,
+} from './exam';
 import { hashPassword, verifyPassword } from './password';
 import {
   Candidate,
@@ -30,7 +43,6 @@ import {
   CandidateStatus,
   ProctoringEventType,
   Severity,
-  CandidateReport,
 } from '@platform/shared';
 
 const app = express();
@@ -311,8 +323,7 @@ app.delete('/api/v1/jobs/:id', managers, (req: Request, res: Response) => {
 app.get('/api/v1/candidates', (_req: Request, res: Response) => {
   const list = ownedList(res, db.candidates).map((c) => {
     const job = c.jobId ? db.jobs.get(c.jobId) : undefined;
-    const assignment = Array.from(db.assignments.values()).find((a) => a.candidateId === c.id);
-    return { ...c, jobTitle: job?.title ?? c.jobTitle, assignment };
+    return { ...c, jobTitle: job?.title ?? c.jobTitle };
   });
   res.json({ data: list });
 });
@@ -416,6 +427,10 @@ app.get('/api/v1/assessments/:id', (req: Request, res: Response) => {
 
 app.post('/api/v1/assessments', (req: Request, res: Response) => {
   const { title, description, durationMinutes, passingScore, jobId, questions } = req.body;
+  const duration = Number(durationMinutes ?? 60);
+  if (!(duration > 0 && duration <= 1440)) {
+    return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Duration must be between 1 minute and 24 hours' } });
+  }
   const now = new Date().toISOString();
   const asmId = `asm_${randomUUID()}`;
   const job = owned(res, db.jobs, jobId);
@@ -424,7 +439,7 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
     id: asmId,
     title: title || 'Coding Assessment',
     description: description || 'Technical coding assessment',
-    durationMinutes: Number(durationMinutes) || 60,
+    durationMinutes: duration,
     passingScore: Number(passingScore) || 70,
     companyId: staffOf(res).company.id,
     jobId: job?.id,
@@ -474,9 +489,9 @@ app.post('/api/v1/assessments/:id/questions', (req: Request, res: Response) => {
     difficulty: difficulty || 'Medium',
     marks: Number(marks) || 30,
     starterCode: starterCode || {
-      javascript: `function solution(input) {\n  // your code\n  return input;\n}`,
-      typescript: `function solution(input: any): any {\n  // your code\n  return input;\n}`,
-      python: `def solution(input):\n    # your code\n    return input`,
+      javascript: `function solution(input) {\n  // your code\n}`,
+      typescript: `function solution(input: any): any {\n  // your code\n}`,
+      python: `def solution(input):\n    # your code\n    pass`,
     },
     testCases: Array.isArray(testCases) && testCases.length ? testCases : [
       {
@@ -539,25 +554,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     const candidate = owned(res, db.candidates, candId);
     if (!candidate) continue;
 
-    const secretCode = `CODE-${candidate.name.split(' ').map((n) => n[0]).join('').toUpperCase()}${Math.floor(10 + Math.random() * 90)}`;
-    const assignment = {
-      id: `asgn_${candId}`,
-      assessmentId: asm.id,
-      assessmentTitle: asm.title,
-      candidateId: candidate.id,
-      candidateName: candidate.name,
-      candidateEmail: candidate.email,
-      secretCode,
-      state: 'INVITED' as const,
-      scheduledAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 86400000 * 7).toISOString(),
-    };
-
-    db.assignments.set(secretCode, assignment);
-    db.assignments.set(assignment.id, assignment);
-
-    candidate.status = 'INVITED';
-    candidate.assignment = assignment;
+    const assignment = issueAssignment(candidate, asm);
     assignments.push(assignment);
 
     // Dispatch real email notification via EmailService
@@ -566,7 +563,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
       candidateEmail: candidate.email,
       assessmentTitle: asm.title,
       durationMinutes: asm.durationMinutes,
-      secretCode,
+      secretCode: assignment.secretCode,
       examUrl: `http://localhost:3000`,
     }).catch(console.error);
   }
@@ -613,11 +610,15 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
   }
 
   // Create or retrieve exam session
-  let session = Array.from(db.examSessions.values()).find((s) => s.assignmentId === assignment.id);
+  let session = sessionFor(assignment);
+  if (session) finishIfExpired(session);
+  if (!session?.startedAt && assignment.expiresAt && Date.now() >= Date.parse(assignment.expiresAt)) {
+    return res.status(404).json({ error: { code: 'INVALID_CODE', message: 'Secret exam code not found or expired.' } });
+  }
   if (!session) {
-    const sessionId = `sess_${assignment.candidateId}`;
+    const sessionId = `sess_${randomUUID()}`;
     const procSession = {
-      id: `proc_${assignment.candidateId}`,
+      id: `proc_${randomUUID()}`,
       examSessionId: sessionId,
       trustScore: 100,
       violationsCount: {
@@ -653,23 +654,31 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
 
   res.json({
     data: {
-      session,
-      assessment: {
-        ...assessment,
-        questions: assessment.questions.map((q) => ({
-          ...q,
-          testCases: q.testCases.filter((tc) => !tc.hidden), // hide hidden test cases from client
-        })),
-      },
-      candidate,
+      session: candidateSession(session),
+      assessment: candidateAssessment(assessment),
+      candidate: { id: candidate.id, name: candidate.name, email: candidate.email },
     },
   });
 });
+
+const examIsOver = (res: Response) =>
+  res.status(409).json({ error: { code: 'EXAM_OVER', message: 'This exam has ended. Nothing more can be changed.' } });
+
+/** Everything a candidate does during the exam needs a started exam with time left on the server's clock. */
+function requireRunningExam(_req: Request, res: Response, next: NextFunction) {
+  const session = examSessionOf(res);
+  finishIfExpired(session);
+  if (isRunning(session)) return next();
+  if (session.startedAt || session.state === 'CANCELLED') return examIsOver(res);
+  res.status(409).json({ error: { code: 'EXAM_NOT_STARTED', message: 'Start the exam first' } });
+}
 
 // Step 2: Pre-check submission (camera, mic, browser)
 app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Response) => {
   const { camera, microphone, browser, latency } = req.body;
   const session = examSessionOf(res);
+  finishIfExpired(session);
+  if (!['AUTHENTICATING', 'READY', 'IN_PROGRESS'].includes(session.state)) return examIsOver(res);
 
   session.hardwareChecks = {
     camera: Boolean(camera),
@@ -678,32 +687,43 @@ app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Respon
     networkLatencyMs: Number(latency) || 32,
     verifiedAt: new Date().toISOString(),
   };
-  session.state = 'READY';
+  // Coming back to a running exam must not take it out of progress.
+  if (session.state !== 'IN_PROGRESS') session.state = 'READY';
 
-  res.json({ data: session });
+  res.json({ data: candidateSession(session) });
 });
 
 // Step 3: Start Exam
 app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response) => {
   const session = examSessionOf(res);
+  finishIfExpired(session);
 
-  const now = new Date();
-  session.state = 'IN_PROGRESS';
-  session.startedAt = session.startedAt || now.toISOString();
-  session.expiresAt = new Date(now.getTime() + session.durationMinutes * 60000).toISOString();
-  session.proctoringSession.startedAt = session.startedAt;
+  // The deadline is set once. Starting again returns the exam that is already running.
+  if (session.state === 'READY') {
+    const now = Date.now();
+    session.state = 'IN_PROGRESS';
+    session.startedAt = new Date(now).toISOString();
+    session.expiresAt = new Date(now + session.durationMinutes * 60_000).toISOString();
+    session.proctoringSession.startedAt = session.startedAt;
 
-  // Update candidate status
-  const cand = db.candidates.get(session.candidateId);
-  if (cand) cand.status = 'IN_PROGRESS';
+    const candidate = db.candidates.get(session.candidateId);
+    if (candidate) candidate.status = 'IN_PROGRESS';
+    const assignment = db.assignments.get(session.assignmentId);
+    if (assignment) assignment.state = 'IN_PROGRESS';
+  } else if (session.state === 'AUTHENTICATING') {
+    return res.status(409).json({ error: { code: 'PRECHECK_REQUIRED', message: 'Complete the device check first' } });
+  } else if (!isRunning(session)) {
+    return examIsOver(res);
+  }
 
-  res.json({ data: session });
+  res.json({ data: candidateSession(session) });
 });
 
 const MAX_SOURCE_LENGTH = 100_000;
-const evaluating = new Set<string>();
 
-/** Checks the submitted code and allows one evaluation at a time for each exam session. */
+const alreadyRunning = (res: Response) =>
+  res.status(429).json({ error: { code: 'ALREADY_RUNNING', message: 'Your previous run has not finished yet' } });
+
 function requireRunnableCode(req: Request, res: Response, next: NextFunction) {
   const { language, sourceCode } = req.body ?? {};
   if (!isSupportedLanguage(language)) {
@@ -712,17 +732,11 @@ function requireRunnableCode(req: Request, res: Response, next: NextFunction) {
   if (typeof sourceCode !== 'string' || sourceCode.length > MAX_SOURCE_LENGTH) {
     return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Source code is missing or too long' } });
   }
-  const sessionId = examSessionOf(res).id;
-  if (evaluating.has(sessionId)) {
-    return res.status(429).json({ error: { code: 'ALREADY_RUNNING', message: 'Your previous run has not finished yet' } });
-  }
-  evaluating.add(sessionId);
-  res.on('close', () => evaluating.delete(sessionId));
   next();
 }
 
 // Step 4: Run Code (Against public & sample test cases)
-app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, requireRunnableCode, async (req: Request, res: Response) => {
+app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, requireRunningExam, requireRunnableCode, async (req: Request, res: Response) => {
   const { questionId, language, sourceCode, customInput } = req.body;
   const question = db.assessments
     .get(examSessionOf(res).assessmentId)
@@ -743,150 +757,76 @@ app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, requireRunnable
     ];
   }
 
-  const result = await CodeSandbox.evaluate(language, sourceCode, testCases);
-  res.json({ data: result });
+  const result = await evaluateExclusively(examSessionOf(res), () =>
+    CodeSandbox.evaluate(language, sourceCode, testCases),
+  );
+  if (!result) return alreadyRunning(res);
+  res.json({ data: candidateResult(result) });
 });
 
 // Step 5: Submit Question Solution (Evaluated against ALL test cases including hidden)
-app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunnableCode, async (req: Request, res: Response) => {
-  const sessionId = getParam(req.params.sessionId);
+app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunningExam, requireRunnableCode, async (req: Request, res: Response) => {
   const { questionId, language, sourceCode } = req.body;
   const session = examSessionOf(res);
 
   const question = db.assessments
-    .get(examSessionOf(res).assessmentId)
+    .get(session.assessmentId)
     ?.questions.find((q) => q.id === questionId);
   if (!question) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   }
 
-  // Evaluate against all test cases
-  const evalResult = await CodeSandbox.evaluate(language, sourceCode, question.testCases);
+  // Scored inside the exclusive run, so finishing the exam waits for the score to be saved.
+  const outcome = await evaluateExclusively(session, async () => {
+    const evalResult = await CodeSandbox.evaluate(language, sourceCode, question.testCases);
+    // HR may have cancelled this attempt while the code was running.
+    if (session.state !== 'IN_PROGRESS') return 'CANCELLED' as const;
 
-  const passedRatio = evalResult.totalCount > 0 ? evalResult.passedCount / evalResult.totalCount : 0;
-  const score = Math.round(passedRatio * question.marks);
-  const status = evalResult.allPassed ? 'ACCEPTED' : 'WRONG_ANSWER';
-
-  const submission: Submission = {
-    id: `sub_${sessionId}_${questionId}`,
-    sessionId,
-    questionId,
-    language,
-    sourceCode,
-    status,
-    score,
-    executionMs: evalResult.executionMs,
-    memoryMb: evalResult.memoryMb ?? 0,
-    testCaseResults: evalResult.testCaseResults,
-    createdAt: new Date().toISOString(),
-  };
-
-  session.submissions[questionId] = submission;
-
-  // Re-calculate total score
-  const totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
-  session.totalScore = totalScore;
+    const passedRatio = evalResult.totalCount > 0 ? evalResult.passedCount / evalResult.totalCount : 0;
+    const submission: Submission = {
+      id: `sub_${randomUUID()}`,
+      sessionId: session.id,
+      questionId,
+      language,
+      sourceCode,
+      status: evalResult.allPassed ? 'ACCEPTED' : 'WRONG_ANSWER',
+      score: Math.round(passedRatio * question.marks),
+      executionMs: evalResult.executionMs,
+      memoryMb: evalResult.memoryMb ?? 0,
+      testCaseResults: evalResult.testCaseResults,
+      createdAt: new Date().toISOString(),
+    };
+    session.submissions[questionId] = submission;
+    session.totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
+    return { submission, evalResult };
+  });
+  if (!outcome) return alreadyRunning(res);
+  if (outcome === 'CANCELLED') return examIsOver(res);
 
   res.json({
     data: {
-      submission,
-      evalResult,
-      totalScore,
+      submission: candidateSubmission(outcome.submission),
+      evalResult: candidateResult(outcome.evalResult),
+      totalScore: session.totalScore,
     },
   });
 });
 
-// Step 6: Finalize & Submit Complete Exam
-app.post('/api/v1/exam/:sessionId/submit', requireExamSession, async (req: Request, res: Response) => {
+// Step 6: Finalize & Submit Complete Exam. Repeating it returns the same finished exam.
+app.post('/api/v1/exam/:sessionId/submit', requireExamSession, async (_req: Request, res: Response) => {
   const session = examSessionOf(res);
-
-  const now = new Date().toISOString();
-  session.state = 'COMPLETED';
-  session.submittedAt = now;
-  session.proctoringSession.endedAt = now;
-
-  const assessment = db.assessments.get(session.assessmentId);
-  const candidate = db.candidates.get(session.candidateId);
-  const job = candidate?.jobId ? db.jobs.get(candidate.jobId) : undefined;
-  const assignment = db.assignments.get(`asgn_${session.candidateId}`);
-
-  if (candidate) candidate.status = 'COMPLETED';
-  if (assignment) {
-    assignment.state = 'COMPLETED';
-    assignment.totalScore = session.totalScore;
-    assignment.integrityScore = session.proctoringSession.trustScore;
+  await pendingEvaluation(session);
+  if (session.state === 'IN_PROGRESS') finishExam(session);
+  if (session.state !== 'COMPLETED') {
+    return res.status(409).json({ error: { code: 'EXAM_NOT_RUNNING', message: 'This exam is not in progress' } });
   }
-
-  // Create Candidate Report
-  const totalPossible = assessment?.questions.reduce((a, q) => a + q.marks, 0) || 100;
-  const totalScore = session.totalScore || 0;
-  const percentage = Math.round((totalScore / totalPossible) * 100);
-  const passingScore = assessment?.passingScore || 70;
-  const passed = percentage >= passingScore;
-
-  const trustScore = session.proctoringSession.trustScore;
-  const integrityRisk: 'LOW' | 'MEDIUM' | 'HIGH' = trustScore >= 80 ? 'LOW' : trustScore >= 60 ? 'MEDIUM' : 'HIGH';
-
-  const report: CandidateReport = {
-    candidate: candidate!,
-    job,
-    assessment: assessment!,
-    assignment: assignment!,
-    session,
-    summary: {
-      finalScore: totalScore,
-      maxScore: totalPossible,
-      percentage,
-      passed,
-      timeSpentMinutes: Math.round(
-        (new Date(now).getTime() - new Date(session.startedAt || now).getTime()) / 60000,
-      ) || 28,
-      integrityScore: trustScore,
-      integrityRisk,
-      submissionsCount: Object.keys(session.submissions).length,
-      totalViolations: session.proctoringSession.events.length,
-    },
-    decision: {
-      status: (passed && integrityRisk !== 'HIGH' ? 'SHORTLISTED' : 'PENDING') as any,
-      notes: passed
-        ? 'Automated benchmark passed. Ready for HR manager interview schedule.'
-        : 'Scored below passing threshold.',
-      updatedBy: 'System Auto-Evaluator',
-      updatedAt: now,
-    },
-  };
-
-  db.candidateReports.set(session.candidateId, report);
-
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
-    companyId: candidate?.companyId ?? '',
-    userName: candidate?.name || 'Candidate',
-    action: 'EXAM_SUBMITTED',
-    entityType: 'ExamSession',
-    entityId: session.id,
-    details: `Submitted exam with score ${totalScore}/${totalPossible} (${percentage}%), Trust score: ${trustScore}%`,
-    createdAt: now,
-  });
-
-  // Dispatch Score Digest to HR
-  EmailService.sendHrScoreDigest({
-    hrEmail: db.companies.get(candidate?.companyId ?? '')?.email ?? '',
-    candidateName: candidate?.name || 'Candidate',
-    score: totalScore,
-    maxScore: totalPossible,
-    trustScore,
-    violationsCount: session.proctoringSession.events.length,
-    reportUrl: `http://localhost:3000`,
-  }).catch(console.error);
-
-  res.json({ data: { session, report } });
+  res.json({ data: { session: candidateSession(session) } });
 });
 
 // ----------------------------------------------------
 // AI Proctoring Telemetry with Evidence Snapshots
 // ----------------------------------------------------
-app.post('/api/v1/proctoring/:sessionId/events', requireExamSession, (req: Request, res: Response) => {
+app.post('/api/v1/proctoring/:sessionId/events', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
   const { type, severity, evidenceBase64, evidenceUrl, metadata } = req.body;
   const session = examSessionOf(res);
 
@@ -997,31 +937,8 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
 
   // Update candidate status and dispatch automated candidate notification emails
   if (status === 'RE_EXAM_REQUESTED') {
-    cand.status = 'INVITED';
-    const newSecretCode = `CODE-${cand.name
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()}${Math.floor(10 + Math.random() * 90)}`;
-
     const asm = report.assessment;
-    const newAssignment = {
-      id: `asgn_${cand.id}`,
-      assessmentId: asm.id,
-      assessmentTitle: asm.title,
-      candidateId: cand.id,
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      secretCode: newSecretCode,
-      state: 'INVITED' as const,
-      scheduledAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 86400000 * 7).toISOString(),
-    };
-
-    db.assignments.set(newSecretCode, newAssignment);
-    db.assignments.set(newAssignment.id, newAssignment);
-    cand.assignment = newAssignment;
-    report.assignment = newAssignment;
+    const assignment = issueAssignment(cand, asm);
 
     // Dispatch automated Re-Exam email with fresh access code
     EmailService.sendReExamInvitation({
@@ -1029,7 +946,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       candidateEmail: cand.email,
       assessmentTitle: asm.title,
       durationMinutes: asm.durationMinutes,
-      secretCode: newSecretCode,
+      secretCode: assignment.secretCode,
       examUrl: 'http://localhost:3000',
       notes,
     }).catch(console.error);
@@ -1041,7 +958,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       action: 'RE_EXAM_EMAIL_DISPATCHED',
       entityType: 'Candidate',
       entityId: candId,
-      details: `Dispatched retry invitation email with new access code ${newSecretCode} to ${cand.email}`,
+      details: `Dispatched retry invitation email with a new access code to ${cand.email}`,
       createdAt: new Date().toISOString(),
     });
   } else if (status === 'REJECTED') {

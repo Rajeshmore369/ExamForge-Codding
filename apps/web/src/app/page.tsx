@@ -210,7 +210,6 @@ export default function Home() {
     if (!activeSession) return;
     const res = await api.submitCompleteExam(activeSession.id);
     setActiveSession(res.session);
-    setCurrentReport(res.report);
     setExamStep('SUBMITTED');
     if (signedIn) loadData();
   };
@@ -423,7 +422,6 @@ export default function Home() {
             {examStep === 'SUBMITTED' && activeSession && (
               <ExamSubmittedView
                 session={activeSession}
-                report={currentReport ?? undefined}
                 onViewReportAsHr={
                   signedIn
                     ? (candId) => {

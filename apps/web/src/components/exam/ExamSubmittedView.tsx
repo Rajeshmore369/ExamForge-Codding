@@ -2,19 +2,17 @@
 
 import React, { useEffect } from 'react';
 import { CheckCircle2, ShieldCheck, ArrowRight, VideoOff, ShieldAlert } from 'lucide-react';
-import { CandidateReport, ExamSession } from '@platform/shared';
+import { ExamSession } from '@platform/shared';
 import { stopAllProctoringStreams } from '../../lib/proctoringEngine';
 
 interface ExamSubmittedViewProps {
   session: ExamSession;
-  report?: CandidateReport;
   onViewReportAsHr?: (candidateId: string) => void;
   onReturnToPortal: () => void;
 }
 
 export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
   session,
-  report,
   onViewReportAsHr,
   onReturnToPortal,
 }) => {
