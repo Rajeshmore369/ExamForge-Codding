@@ -1,0 +1,26 @@
+# Caddy gets and renews the HTTPS certificate by itself once the domain points to this server.
+{$SITE_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+		-Server
+	}
+	handle /api/* {
+		encode zstd gzip
+		reverse_proxy api:4000
+	}
+	handle /mediapipe/* {
+		root * /srv
+		header Cache-Control "public, max-age=86400"
+		file_server {
+			precompressed gzip
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}

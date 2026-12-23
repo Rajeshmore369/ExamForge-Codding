@@ -19,8 +19,9 @@ const INVITATION_DAYS = 7;
 const EXPIRY_CHECK_MS = 5000;
 /** Named as the author of a decision that no person has made yet. */
 export const AUTO_EVALUATOR = 'System Auto-Evaluator';
-// How long to keep trying to grade saved code when the runner is down.
-const GRADING_RETRY_MS = 10 * 60_000;
+// How long to keep trying to grade saved code when the runner is down or busy. When hundreds of candidates finish at the
+// same moment, a small runner needs many minutes, and giving up would cost them marks.
+const GRADING_RETRY_MS = 60 * 60_000;
 
 // ---------------- Invitations ----------------
 // No 0/O or 1/I/L, because candidates may type the code by hand.

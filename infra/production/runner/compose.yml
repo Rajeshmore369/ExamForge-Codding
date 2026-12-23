@@ -1,0 +1,21 @@
+# The code runner, on a server of its own. See docs/DEPLOY.md.
+name: examforge-runner
+
+services:
+  runner:
+    build:
+      context: ../../..
+      dockerfile: infra/production/Dockerfile
+      target: runner
+    restart: unless-stopped
+    # Only on the private address. Docker opens ports past ufw, so also set the DigitalOcean firewall.
+    ports: ["${RUNNER_PRIVATE_IP:?Set RUNNER_PRIVATE_IP in .env}:4200:4200"]
+    environment:
+      RUNNER_HOST: 0.0.0.0
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?Set RUNNER_TOKEN in .env}
+      RUNNER_RUNTIME: runsc
+      RUNNER_MAX_PARALLEL: ${RUNNER_MAX_PARALLEL:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    logging:
+      options: { max-size: 10m, max-file: "5" }

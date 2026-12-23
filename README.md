@@ -29,6 +29,11 @@ for example `postgresql://postgres:postgres@localhost:5432/postgres`. They make 
 
 The repository is intentionally production-oriented but the AI models, object storage credentials, and hardened sandbox runtime must be configured before production use.
 
+## Going live
+
+[docs/DEPLOY.md](docs/DEPLOY.md) has the steps for DigitalOcean, and `infra/production` has the server files. The worker and
+Redis are not part of it, because nothing uses them yet.
+
 ## Data
 
 The API keeps its data in the PostgreSQL database at `DATABASE_URL` and updates the tables itself when it starts. A change

@@ -199,7 +199,10 @@ test('repeated wrong passwords and exam codes are blocked', async () => {
   const statuses = await Promise.all(Array.from({ length: 12 }, () => call('POST', '/auth/login', { email, password: 'x' }).then((r) => r.status)));
   assert.equal(statuses.filter((s) => s === 401).length, 10);
   assert.equal(statuses.filter((s) => s === 429).length, 2);
-  let last = 0;
-  for (let i = 0; i < 25; i++) last = (await call('POST', '/exam/authenticate', { secretCode: `CODE-ZZ${i}` })).status;
-  assert.equal(last, 429);
+  // A whole college can share one address, so many more wrong exam codes are allowed than wrong passwords.
+  const codes = await Promise.all(
+    Array.from({ length: 1005 }, (_, i) => call('POST', '/exam/authenticate', { secretCode: `CODE-ZZ${i}` }).then((r) => r.status)),
+  );
+  assert.equal(codes.filter((s) => s === 404).length, 1000);
+  assert.equal(codes.filter((s) => s === 429).length, 5);
 });

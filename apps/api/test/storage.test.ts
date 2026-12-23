@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { AddressInfo } from 'node:net';
+import { AddressInfo, connect, createServer as createTcpServer, Socket } from 'node:net';
 import { after, before, test } from 'node:test';
 import { createDatabase, query, removeDatabases } from './environment';
 
@@ -176,6 +176,43 @@ test('a change that cannot be saved is not confirmed, and is saved once that wor
   assert.equal((await call('/jobs', { title: 'New connection' }, hr)).status, 201);
   const titles = (await query(database, "SELECT data->>'title' AS title FROM jobs ORDER BY seq")).map((r: any) => r.title);
   assert.deepEqual(titles.slice(-3), ['Retried', 'Next', 'New connection']);
+});
+
+test('many candidates saving at once do not wait in line behind each other', options, async () => {
+  // A database as far away as another country: 20 ms each way.
+  const later = (from: Socket, to: Socket) => {
+    from.on('data', (data) => setTimeout(() => to.writable && to.write(data), 20));
+    from.on('close', () => to.destroy());
+    from.on('error', () => to.destroy());
+  };
+  const farAway = createTcpServer((client) => {
+    const server = connect(Number(database.port || 5432), database.hostname);
+    later(client.setNoDelay(), server.setNoDelay());
+    later(server, client);
+  });
+  await new Promise<void>((r) => farAway.listen(0, '127.0.0.1', r));
+  const url = await createDatabase(serverUrl!);
+  const near = new URL(url);
+  url.hostname = '127.0.0.1';
+  url.port = String((farAway.address() as AddressInfo).port);
+  const busy = await launch(url.href, PORT + 3);
+  const hr = await signIn(PORT + 3);
+
+  const slowest = await Promise.all(
+    Array.from({ length: 300 }, async (_, i) => {
+      await wait(i * 10);
+      const start = Date.now();
+      assert.equal((await call('/jobs', { title: `Job ${i}` }, hr, 'POST', PORT + 3)).status, 201);
+      return Date.now() - start;
+    }),
+  ).then((times) => Math.max(...times));
+  assert.ok(slowest < 1500, `The slowest save took ${slowest} ms`);
+  assert.equal((await query(near, "SELECT 1 FROM jobs WHERE data->>'title' LIKE 'Job %'")).length, 300);
+
+  const closed = once(busy, 'exit');
+  busy.kill('SIGKILL');
+  await closed;
+  farAway.close();
 });
 
 test('a second copy on the same port stops without disturbing the first', options, async () => {

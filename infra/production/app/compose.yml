@@ -1,0 +1,58 @@
+# The website and the API, on the main server. See docs/DEPLOY.md.
+name: examforge
+
+services:
+  caddy:
+    build:
+      context: ../../..
+      dockerfile: infra/production/Dockerfile
+      target: proxy
+      args:
+        SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
+    volumes:
+      - caddy_data:/data
+    depends_on: [web, api]
+    logging: &logging
+      options: { max-size: 10m, max-file: "5" }
+
+  web:
+    build:
+      context: ../../..
+      dockerfile: infra/production/Dockerfile
+      target: web
+      args:
+        SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
+    restart: unless-stopped
+    logging: *logging
+
+  # Never run two of these: each one takes over the database from the other.
+  api:
+    build:
+      context: ../../..
+      dockerfile: infra/production/Dockerfile
+      target: api
+    restart: unless-stopped
+    # Time to finish emails and save the last changes.
+    stop_grace_period: 30s
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      WEB_URL: https://${SITE_DOMAIN}
+      TRUST_PROXY_HOPS: 1
+      REGISTRATION: ${REGISTRATION:-closed}
+      RESEND_API_KEY: ${RESEND_API_KEY:?Set RESEND_API_KEY in .env}
+      EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM in .env}
+      RUNNER_URL: ${RUNNER_URL:?Set RUNNER_URL in .env}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?Set RUNNER_TOKEN in .env}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+    logging: *logging
+
+volumes:
+  caddy_data:
