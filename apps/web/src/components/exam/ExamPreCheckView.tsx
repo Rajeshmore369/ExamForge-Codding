@@ -24,7 +24,7 @@ const describeProblem = (err: unknown): string => {
     case 'NotReadableError':
       return 'Another program is using your camera or microphone. Close it, then try again.';
     default:
-      return 'The camera and microphone could not be opened. Check that both are connected, then try again.';
+      return 'The camera and microphone could not be opened. Check that both are connected, then try again. If this page opened inside another app, open it in Chrome or Safari.';
   }
 };
 
@@ -130,7 +130,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
       </div>
 
       {/* Main Pre-check Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 16 }}>
+      <div className="exam-check-grid">
         {/* Camera Live Preview & Face Positioning */}
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -288,6 +288,9 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               <li>Your camera and microphone stay on until you finish. They are checked on your own device, and no video or sound is recorded.</li>
               <li>When something needs review, such as no face or a second face, one still picture is sent to the hiring team. Pictures are deleted 1 day after they are taken.</li>
               <li>Leaving this page, pasting outside text, opening developer tools or turning the camera off gives a warning. <strong>{MAX_STRIKES} warnings end the exam.</strong></li>
+              <li className="exam-touch-only">
+                <strong>On a phone:</strong> turn on Do Not Disturb, close other apps, plug in the charger, and stand the phone up so that the front camera sees your face. Answering a call, opening another app or locking the screen counts as leaving this page.
+              </li>
               <li>Your answers are saved as you go and graded when time runs out.</li>
             </ul>
 

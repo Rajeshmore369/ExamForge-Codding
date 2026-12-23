@@ -19,7 +19,7 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px 200px 20px 24px' }}>
+    <div className="exam-options">
       <fieldset style={{ border: 'none', padding: 0, margin: 0, maxWidth: 720 }}>
         <legend style={{ fontSize: 13, fontWeight: 600, color: '#cbd5e1', marginBottom: 12 }}>
           {multiple ? 'Choose all correct answers. You get the marks only if every one is right.' : 'Choose one answer.'}

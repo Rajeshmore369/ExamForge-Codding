@@ -341,6 +341,8 @@ export interface ExamSession {
     microphone: boolean;
     browser: boolean;
     networkLatencyMs: number;
+    /** The browser said at least once that it was on a phone. Some tablets call themselves computers. */
+    phone?: boolean;
     verifiedAt: string;
   };
   startedAt?: string;

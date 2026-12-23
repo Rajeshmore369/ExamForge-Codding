@@ -25,7 +25,18 @@ import { QuestionText } from '../QuestionText';
 import { McqAnswerPanel } from './McqAnswerPanel';
 import { useChoices } from './useChoices';
 import { ExamLanguage, useDrafts } from './useDrafts';
-import { useProctoring } from './useProctoring';
+import { CodeKeys } from './CodeKeys';
+import { isTouchDevice, useProctoring } from './useProctoring';
+
+const LANGUAGES: [ExamLanguage, string][] = [
+  ['javascript', 'JavaScript'],
+  ['typescript', 'TypeScript'],
+  ['python', 'Python 3'],
+];
+
+const STRAIGHT: Record<string, string> = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2014': '--' };
+/** Phone keyboards turn quotes and double hyphens into typographic ones, which break code. */
+const straighten = (text: string) => text.replace(/[\u2018\u2019\u201c\u201d\u2014]/g, (c) => STRAIGHT[c]);
 
 interface ExamIDEViewProps {
   session: ExamSession;
@@ -109,6 +120,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
 
   const goToQuestion = (index: number) => {
     setCurrentQIndex(index);
+    window.scrollTo(0, 0);
     setSelectedTestCaseIndex(0);
     setRunResult(null);
     setRunError(null);
@@ -139,6 +151,11 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
       setFinishError(err instanceof Error ? err.message : 'The exam could not be submitted.');
     }
   }, [onFinishExam, saveAnswers, stopProctoring]);
+
+  // The device check before this may have been scrolled down.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   // Optional Fullscreen Toggle Helper
   const toggleFullscreen = useCallback(() => {
@@ -242,40 +259,30 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const isTimeCritical = secondsRemaining < 300;
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: 'calc(100vh - 70px)',
-        background: '#0a0d14',
-        overflow: 'hidden',
-      }}
-    >
+    <div className="exam-screen" style={{ background: '#0a0d14' }}>
       {/* Top Header Bar */}
       <header
+        className="exam-header"
         style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          padding: '10px 20px',
           background: '#0f141f',
           borderBottom: '1px solid #1e293b',
           zIndex: 20,
         }}
       >
         {/* Left: Assessment title & Question pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, minWidth: 0, marginRight: 14 }}>
+        <div className="exam-header-questions">
           <span
+            className="exam-wide-only"
             title={assessment.title}
             style={{ fontWeight: 700, fontSize: 14, color: '#f1f5f9', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
             {assessment.title}
           </span>
 
-          <div style={{ height: 16, width: 1, background: '#1e293b' }} />
+          <div className="exam-wide-only" style={{ height: 16, width: 1, background: '#1e293b' }} />
 
           {/* Question Tabs */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
+          <div className="exam-question-tabs">
             {assessment.questions.map((q, idx) => {
               const isActive = currentQIndex === idx;
               const hasScore = isAnswered(q);
@@ -312,7 +319,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         </div>
 
         {/* Right: Strike Indicator, Proctoring Status, Timer, Submit */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div className="exam-header-status">
           {/* Warning Strikes Indicator */}
           <div
             title={`${strikes} of ${MAX_STRIKES} warnings. The exam ends at ${MAX_STRIKES}.`}
@@ -336,7 +343,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               Warnings: {strikes}/{MAX_STRIKES}
             </span>
 
-            <div style={{ display: 'flex', gap: 3 }}>
+            <div className="exam-warning-dots">
               {Array.from({ length: MAX_STRIKES }).map((_, i) => (
                 <span
                   key={i}
@@ -353,6 +360,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
 
           {/* Proctoring Status Pill */}
           <div
+            className="exam-wide-only"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -405,6 +413,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
 
           {/* Optional Fullscreen Toggle */}
           <button
+            className="exam-wide-only"
             onClick={toggleFullscreen}
             title={isFullscreenMode ? 'Exit Fullscreen' : 'Toggle Fullscreen Mode'}
             style={{
@@ -437,13 +446,13 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               cursor: 'pointer',
             }}
           >
-            Finish Exam
+            Finish<span className="exam-wide-only"> Exam</span>
           </button>
         </div>
       </header>
 
       {proctoring.devicesOff && !finishing && !endedByStrikes && (
-        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: '#450a0a', color: '#fecaca', fontSize: 13 }}>
+        <div role="alert" className="exam-notice" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: '#450a0a', color: '#fecaca', fontSize: 13 }}>
           <ShieldAlert size={16} />
           <span>Your camera or microphone is off. The hiring team will see how long it stays off.</span>
           <button
@@ -455,23 +464,20 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         </div>
       )}
       {proctoring.notice && !finishing && !endedByStrikes && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: '#422006', color: '#fde68a', fontSize: 13 }}>
+        <div role="status" className="exam-notice" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: '#422006', color: '#fde68a', fontSize: 13 }}>
           <AlertTriangle size={16} />
           <span>{proctoring.notice} This is not counted as a warning.</span>
         </div>
       )}
 
       {/* Main Workspace Layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: '400px 1fr', flex: 1, overflow: 'hidden' }}>
+      <div className="exam-workspace">
         {/* Left Pane: Question Details & Test Controls */}
         <div
+          className="exam-question"
           style={{
             borderRight: '1px solid #1e293b',
             background: '#0d111a',
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-            padding: '20px',
           }}
         >
           {/* Question Title */}
@@ -531,7 +537,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 12 }}>
+          <div className="exam-steps">
             {[
               { label: 'Previous', to: currentQIndex - 1 },
               { label: 'Next question', to: currentQIndex + 1 },
@@ -559,15 +565,11 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         </div>
 
         {/* Right Pane: Code Editor & Execution Console */}
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
+        <div className="exam-answer">
           {/* Floating Candidate Webcam PiP */}
           <div
+            className="exam-camera"
             style={{
-              position: 'absolute',
-              top: 10,
-              right: 10,
-              width: 170,
-              height: 115,
               borderRadius: 8,
               overflow: 'hidden',
               background: '#090d14',
@@ -622,7 +624,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                             ? `${telemetry.faceCount} FACES`
                             : 'FACE SEEN'}
               </span>
-              <span style={{ color: '#94a3b8' }}>
+              <span className="exam-wide-only" style={{ color: '#94a3b8' }}>
                 {telemetry?.microphoneOn ? (telemetry.speech ? 'SPEECH?' : `MIC ${telemetry.audioLevel}%`) : 'MIC OFF'}
               </span>
             </div>
@@ -639,34 +641,34 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
           <>
           {/* Editor Sub-Header */}
           <div
+            className="exam-editor-bar"
             style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '6px 14px',
               background: '#0e131d',
               borderBottom: '1px solid #1e293b',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <select
-                value={language}
-                onChange={(e) => drafts.setLanguageOf(currentQuestion, e.target.value as ExamLanguage)}
-                style={{
-                  padding: '4px 8px',
-                  borderRadius: 5,
-                  background: '#131926',
-                  border: '1px solid #1e293b',
-                  color: '#f1f5f9',
-                  fontSize: 12,
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                }}
-              >
-                <option value="javascript">JavaScript (Node.js)</option>
-                <option value="typescript">TypeScript</option>
-                <option value="python">Python 3</option>
-              </select>
+              {/* Buttons, because opening a list takes focus from the page on some phones, which looks like leaving it. */}
+              <div role="group" aria-label="Language" style={{ display: 'flex', borderRadius: 5, background: '#131926', border: '1px solid #1e293b', overflow: 'hidden' }}>
+                {LANGUAGES.map(([id, name]) => (
+                  <button
+                    key={id}
+                    onClick={() => drafts.setLanguageOf(currentQuestion, id)}
+                    aria-pressed={language === id}
+                    style={{
+                      padding: '4px 10px',
+                      background: language === id ? '#1e293b' : 'transparent',
+                      border: 'none',
+                      color: language === id ? '#f1f5f9' : '#94a3b8',
+                      fontSize: 12,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
 
               <button
                 onClick={() => drafts.reset(currentQuestion)}
@@ -688,14 +690,15 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               </button>
             </div>
 
-            <div style={{ fontSize: 11, color: '#64748b', marginRight: 180 }}>
+            <div className="exam-saved" style={{ fontSize: 11, color: '#64748b' }}>
               {drafts.unsaved ? 'Saving...' : 'All code saved'}
             </div>
           </div>
 
           {/* Editor Area */}
-          <div style={{ flex: 1, position: 'relative', display: 'flex', background: '#0a0d14' }}>
+          <div className="exam-editor" style={{ background: '#0a0d14' }}>
             <div
+              className="exam-wide-only"
               style={{
                 width: 38,
                 padding: '14px 0',
@@ -718,44 +721,46 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               ref={editorRef}
               aria-label="Code editor"
               onChange={(e) => {
+                const editor = e.target;
                 const { inputType } = e.nativeEvent as InputEvent;
-                if (proctoring.acceptsChange(currentCode, e.target.value, inputType)) {
-                  drafts.setCodeOf(currentQuestion, e.target.value);
+                if (!proctoring.acceptsChange(currentCode, editor.value, inputType, editor.selectionStart)) return;
+                if (isTouchDevice() && straighten(currentCode) === currentCode && straighten(editor.value) !== editor.value) {
+                  const caret = straighten(editor.value.slice(0, editor.selectionStart)).length;
+                  editor.value = straighten(editor.value);
+                  editor.setSelectionRange(caret, caret);
                 }
+                drafts.setCodeOf(currentQuestion, editor.value);
               }}
               spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              className="exam-code"
               style={{
-                flex: 1,
-                padding: '14px',
                 background: 'transparent',
                 border: 'none',
                 outline: 'none',
                 color: '#f1f5f9',
-                fontSize: 13,
                 fontFamily: 'JetBrains Mono, monospace',
                 lineHeight: 1.6,
                 resize: 'none',
               }}
             />
           </div>
+          <CodeKeys editorRef={editorRef} onType={(code) => drafts.setCodeOf(currentQuestion, code)} />
 
           {/* Bottom Execution Console */}
           <div
+            className="exam-console"
             style={{
-              height: 220,
               background: '#0e131d',
               borderTop: '1px solid #1e293b',
-              display: 'flex',
-              flexDirection: 'column',
             }}
           >
             {/* Console Action Bar */}
             <div
+              className="exam-console-bar"
               style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '6px 12px',
                 borderBottom: '1px solid #1e293b',
                 background: '#0b0f17',
               }}
@@ -794,7 +799,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               </div>
 
               {/* Run & Submit */}
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div className="exam-run" style={{ display: 'flex', gap: 6 }}>
                 <button
                   onClick={handleRun}
                   disabled={runningCode || submittingQuestion}
@@ -865,7 +870,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                   </div>
 
                   {currentQuestion.testCases[selectedTestCaseIndex] && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div className="exam-case">
                       <div>
                         <span style={{ color: '#64748b', fontSize: 11 }}>Input:</span>
                         <pre

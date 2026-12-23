@@ -631,6 +631,11 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               <strong style={{ fontSize: 20, color: monitoring.coveragePercent! < 90 ? '#f87171' : 'var(--text-primary)' }}>
                 {monitoring.coveragePercent}%
               </strong>
+              {report.session.hardwareChecks?.phone && (
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 8 }}>
+                  Taken on a phone. A phone hides more from proctoring than a laptop does.
+                </p>
+              )}
               {monitoring.gaps.length > 0 && (
                 <ul style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 16, marginTop: 8 }}>
                   {monitoring.gaps.map((gap) => (

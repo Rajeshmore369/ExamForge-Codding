@@ -38,7 +38,7 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
       }}
     >
       <div
-        className="glass-panel"
+        className="glass-panel exam-entry"
         style={{
           width: '100%',
           maxWidth: 480,
@@ -102,6 +102,10 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
               <input
                 type="text"
                 required
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="CODE-XXXX"
                 value={secretCode}
                 onChange={(e) => setSecretCode(e.target.value.toUpperCase())}

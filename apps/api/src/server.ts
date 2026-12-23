@@ -748,6 +748,7 @@ app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Respon
     microphone: input.data.microphone,
     browser: input.data.browser,
     networkLatencyMs: Math.round(input.data.latency),
+    phone: session.hardwareChecks?.phone || /Mobi|Android/i.test(req.get('user-agent') ?? ''),
     verifiedAt: new Date().toISOString(),
   };
   // Coming back to a running exam must not take it out of progress.

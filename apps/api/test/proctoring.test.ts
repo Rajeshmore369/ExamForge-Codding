@@ -23,10 +23,10 @@ let hr = '';
 const PASSWORD = 'test-only-password-123';
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
 
-async function call(path: string, body: unknown, as: string, method = 'POST') {
+async function call(path: string, body: unknown, as: string, method = 'POST', agent = 'test') {
   const res = await fetch(BASE + path, {
     method,
-    headers: { 'Content-Type': 'application/json', Cookie: as },
+    headers: { 'Content-Type': 'application/json', Cookie: as, 'User-Agent': agent },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, body: await res.json(), cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' };
@@ -35,13 +35,13 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const report = async (candidateId: string) =>
   (await call(`/reports/candidates/${candidateId}`, undefined, hr, 'GET')).body.data;
 
-async function begin(candidateId: string, durationMinutes = 60) {
+async function begin(candidateId: string, durationMinutes = 60, agent?: string) {
   const asm = await call('/assessments', { title: 'T', durationMinutes }, hr);
   const [{ secretCode }] = (await call(`/assessments/${asm.body.data.id}/assign`, { candidateIds: [candidateId] }, hr)).body.data;
   const entered = await call('/exam/authenticate', { secretCode }, '');
   const as = entered.cookie;
   const id = entered.body.data.session.id as string;
-  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, latency: 20 }, as);
+  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, latency: 20 }, as, 'POST', agent);
   await call('/exam/start', { sessionId: id }, as);
   return {
     secretCode,
@@ -115,6 +115,27 @@ test('leaving the tab is one strike, not two', async () => {
   const exam = await begin('cand_5');
   await exam.event('WINDOW_BLUR');
   assert.equal((await exam.event('TAB_SWITCH')).body.data.strikes, 1);
+});
+
+test('an event that is sent again after a lost answer counts once', async () => {
+  const exam = await begin('cand_5');
+  const eventId = '7b0d3a52-1f0e-4a59-9c1d-2f6f3d1f0a11';
+  assert.equal((await exam.event('TAB_SWITCH', { eventId })).body.data.strikes, 1);
+  await wait(2050);
+  assert.equal((await exam.event('TAB_SWITCH', { eventId })).body.data.strikes, 1);
+  assert.equal((await exam.event('TAB_SWITCH', { eventId: 'x' })).status, 400);
+  assert.equal((await exam.event('TAB_SWITCH')).body.data.strikes, 2);
+});
+
+test('the report says when the exam was taken on a phone', async () => {
+  for (const [candidateId, agent, phone] of [
+    ['cand_1', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', true],
+    ['cand_2', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36', false],
+  ] as const) {
+    const exam = await begin(candidateId, 60, agent);
+    await exam.finish();
+    assert.equal((await report(candidateId)).session.hardwareChecks.phone, phone);
+  }
 });
 
 test('face and voice signals never give strikes, and their effect is limited', async () => {

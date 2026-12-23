@@ -236,6 +236,7 @@ export const api = {
   // Proctoring
   emitProctoringEvent: (data: {
     sessionId: string;
+    eventId: string;
     type: ProctoringEventType;
     evidenceBase64?: string;
     detail?: ProctoringDetail;
