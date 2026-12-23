@@ -51,6 +51,7 @@ import { buildQuestion, newQuestionSchema } from './questions';
 import { fromBank, QUESTION_BANK } from './questionBank';
 import { hashPassword, verifyPassword } from './password';
 import {
+  ExamSession,
   Candidate,
   Company,
   Job,
@@ -59,7 +60,6 @@ import {
   CandidateStatus,
   isMcq,
   MAX_STRIKES,
-  ExamSession,
 } from '@platform/shared';
 
 const app = express();

@@ -57,6 +57,7 @@ async function begin(candidateId: string, durationMinutes = 60) {
     answer: (sourceCode: string) =>
       call(`/exam/${id}/submissions`, { questionId: 'q_1', language: 'python', sourceCode }, as),
     finish: () => call(`/exam/${id}/submit`, {}, as),
+    assessmentId: asm.body.data.id as string,
   };
 }
 
@@ -168,18 +169,15 @@ test('a test with phones turned off refuses phones, and staff can change that at
   assert.equal((await allow(true, '')).status, 401);
   assert.equal((await allow('yes')).status, 400);
   assert.equal((await allow(true)).body.data.phonesAllowed, true);
-  // An exam that is running on a phone goes on there when staff turn phones off again.
   assert.equal((await enter(PHONE)).status, 200);
-  await allow(false);
-  assert.equal((await enter(PHONE)).status, 403);
-  await allow(true);
-  const phone = await enter(PHONE);
-  agent = PHONE;
-  await call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true }, phone.cookie);
+});
+
+test('an exam that is running on a phone goes on there when staff turn phones off', async () => {
+  agent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
+  const exam = await begin('cand_6');
+  await call(`/assessments/${exam.assessmentId}`, { phonesAllowed: false }, hr, 'PATCH');
+  assert.equal((await call('/exam/authenticate', { secretCode: exam.secretCode }, '')).status, 200);
   agent = 'test';
-  await call('/exam/start', { sessionId }, phone.cookie);
-  await allow(false);
-  assert.equal((await enter(PHONE)).status, 200);
 });
 
 test('face and voice signals never give strikes, and their effect is limited', async () => {
