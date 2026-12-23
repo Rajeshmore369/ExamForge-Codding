@@ -48,6 +48,7 @@ interface Invitation {
   companyName: string;
   assessmentTitle: string;
   durationMinutes: number;
+  phonesAllowed: boolean;
   secretCode: string;
   expiresAt: string;
 }
@@ -59,6 +60,7 @@ const invitationDetails = (data: Invitation) => html`
 </div>
 <ul style="color: #cbd5e1; font-size: 13px; line-height: 1.6; padding-left: 20px;">
 <li>The code works until ${new Date(data.expiresAt).toUTCString()}. Do not share it.</li>
+${data.phonesAllowed ? '' : html`<li><strong>Use a laptop or a computer.</strong> This test does not open on a phone or a tablet.</li>`}
 <li>You need a working camera and microphone. They are checked on your own device, and no video or sound is recorded.</li>
 <li>When something needs review, one still picture is sent to the hiring team. Pictures are deleted 1 day after they are taken.</li>
 <li>Leaving the exam page or pasting outside text gives a warning. Too many warnings end the exam.</li>

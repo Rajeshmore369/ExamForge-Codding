@@ -203,6 +203,7 @@ export interface NewAssessment {
   passingScore: number;
   jobId?: string;
   questionBankIds: string[];
+  phonesAllowed: boolean;
 }
 
 export interface Assessment {
@@ -216,6 +217,8 @@ export interface Assessment {
   jobTitle?: string;
   questions: Question[];
   rules?: string[];
+  /** Whether candidates can take the test on a phone or a tablet. Only false stops them. */
+  phonesAllowed?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -355,7 +358,7 @@ export interface ExamSession {
     microphone: boolean;
     browser: boolean;
     networkLatencyMs: number;
-    /** The browser said at least once that it was on a phone. Some tablets call themselves computers. */
+    /** The browser said at least once that it was on a phone or a tablet. */
     phone?: boolean;
     verifiedAt: string;
   };

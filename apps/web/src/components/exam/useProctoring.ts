@@ -3,6 +3,7 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_STRIKES, ProctoringEventType, ProctoringSession } from '@platform/shared';
 import { api, ApiError, ProctoringDetail } from '../../lib/api';
+import { isTouchDevice } from '../../lib/device';
 import { ClientProctoringEngine, ProctoringTelemetry } from '../../lib/proctoringEngine';
 
 const HEARTBEAT_MS = 10_000;
@@ -34,9 +35,6 @@ const isDevtoolsShortcut = (e: KeyboardEvent) => {
   // With Alt held, macOS reports a special character as the key, so the physical key is used.
   return ((e.ctrlKey && e.shiftKey) || (e.metaKey && (e.altKey || e.shiftKey))) && ['KeyI', 'KeyJ', 'KeyC'].includes(e.code);
 };
-
-/** Whether the main way to point is a finger, as on phones and tablets. */
-export const isTouchDevice = () => window.matchMedia('(pointer: coarse)').matches;
 
 const normalize = (text: string) => text.replace(/\r\n/g, '\n');
 
