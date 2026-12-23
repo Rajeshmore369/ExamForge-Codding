@@ -167,6 +167,7 @@ export default function Home() {
     microphone: boolean;
     browser: boolean;
     latency: number;
+    consent: string;
   }) => {
     if (!activeSession) return;
     await api.submitPreCheck({
@@ -291,6 +292,11 @@ export default function Home() {
                 onCreateCandidate={async (c) => {
                   await api.createCandidate(c);
                   loadData();
+                }}
+                onImportCandidates={async (list) => {
+                  const result = await api.importCandidates(list);
+                  loadData();
+                  return result;
                 }}
                 onAssignAssessment={async (asmId, cIds) => {
                   await api.assignCandidates(asmId, cIds);

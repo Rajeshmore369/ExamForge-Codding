@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
 import { removeDatabases, testEnvironment } from './environment';
 
@@ -41,7 +42,7 @@ async function begin(candidateId: string, durationMinutes = 60) {
   const entered = await call('/exam/authenticate', { secretCode }, '');
   const as = entered.cookie;
   const id = entered.body.data.session.id as string;
-  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, latency: 20 }, as);
+  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, latency: 20, consent: PROCTORING_CONSENT.version }, as);
   await call('/exam/start', { sessionId: id }, as);
   return {
     secretCode,
@@ -83,10 +84,27 @@ after(async () => {
   runner.close();
 });
 
+test('the exam does not start until the candidate agrees to the camera, and the agreement is kept', async () => {
+  const asm = await call('/assessments', { title: 'Consent' }, hr);
+  const [{ secretCode }] = (await call(`/assessments/${asm.body.data.id}/assign`, { candidateIds: ['cand_6'] }, hr)).body.data;
+  const entered = await call('/exam/authenticate', { secretCode }, '');
+  const sessionId = entered.body.data.session.id;
+  const check = (consent?: string) =>
+    call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true, consent }, entered.cookie);
+  for (const consent of [undefined, '', 'an older text']) assert.equal((await check(consent)).status, 400);
+  assert.equal((await call('/exam/start', { sessionId }, entered.cookie)).body.error.code, 'PRECHECK_REQUIRED');
+
+  const { consent } = (await check(PROCTORING_CONSENT.version)).body.data;
+  assert.equal(consent.version, PROCTORING_CONSENT.version);
+  assert.ok(Math.abs(Date.now() - Date.parse(consent.givenAt)) < 5000);
+  // Coming back later does not change when the candidate first agreed.
+  assert.deepEqual((await check(PROCTORING_CONSENT.version)).body.data.consent, consent);
+});
+
 test('the exam does not start without a camera and a microphone', async () => {
   const entered = await call('/exam/authenticate', { secretCode: 'CODE-AC88' }, '');
   const sessionId = entered.body.data.session.id;
-  for (const checks of [{}, { camera: false, microphone: true, browser: true }, { camera: true, microphone: false, browser: true }]) {
+  for (const checks of [{}, { camera: false, microphone: true, browser: true, consent: PROCTORING_CONSENT.version }, { camera: true, microphone: false, browser: true, consent: PROCTORING_CONSENT.version }]) {
     assert.equal((await call('/exam/precheck', { sessionId, ...checks }, entered.cookie)).status, 400);
   }
   assert.equal((await call('/exam/start', { sessionId }, entered.cookie)).body.error.code, 'PRECHECK_REQUIRED');

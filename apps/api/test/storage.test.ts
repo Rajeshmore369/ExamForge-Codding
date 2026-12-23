@@ -3,6 +3,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { AddressInfo, connect, createServer as createTcpServer, Socket } from 'node:net';
+import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
 import { createDatabase, query, removeDatabases } from './environment';
 
@@ -77,7 +78,7 @@ async function begin(hr: string, candidateId: string, durationMinutes = 60) {
   const entered = await call('/exam/authenticate', { secretCode });
   const id = entered.body.data.session.id as string;
   const as = entered.cookie;
-  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true }, as);
+  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, consent: PROCTORING_CONSENT.version }, as);
   const started = await call('/exam/start', { sessionId: id }, as);
   return { id, as, secretCode, expiresAt: started.body.data.expiresAt };
 }

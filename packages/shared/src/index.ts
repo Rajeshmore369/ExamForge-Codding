@@ -45,6 +45,20 @@ export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 /** This many strikes end the exam. */
 export const MAX_STRIKES = 5;
 
+/**
+ * What a candidate agrees to before the camera opens. Change the version with every change of the points, because the
+ * version is saved as the record of what was agreed to.
+ */
+export const PROCTORING_CONSENT = {
+  version: '2026-12-24',
+  points: [
+    'Your camera and microphone are on from now until you finish. Your own device checks them, and no video or sound is recorded.',
+    'When something needs review, such as no face or a second face, one still picture from your camera is sent to the hiring team.',
+    'Each picture is deleted 1 day after it is taken. The note of what happened stays in your exam report.',
+  ],
+  statement: 'I agree to the use of my camera and microphone, and to these pictures, for this exam.',
+} as const;
+
 export interface Company {
   id: string;
   name: string;
@@ -343,6 +357,8 @@ export interface ExamSession {
     networkLatencyMs: number;
     verifiedAt: string;
   };
+  /** The candidate's agreement to the camera, microphone and pictures. Exams from before this was asked have none. */
+  consent?: { version: string; givenAt: string };
   startedAt?: string;
   expiresAt?: string;
   submittedAt?: string;
