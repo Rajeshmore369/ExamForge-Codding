@@ -1,3 +1,7 @@
+import { randomBytes } from 'crypto';
+import { isProduction } from './env';
+import { hashPasswordSync } from './password';
+import { SEED_SOLUTIONS } from './seedSolutions';
 import {
   Company,
   User,
@@ -15,9 +19,23 @@ import {
   CandidateReport,
 } from '@platform/shared';
 
+/** Password for the demo staff accounts. Without one in production, those accounts cannot sign in. */
+function demoPasswordHash(): string | undefined {
+  let password = process.env.SEED_PASSWORD;
+  if (!password && !isProduction) {
+    password = randomBytes(12).toString('base64url');
+    console.log(`\n🔑 Demo staff password for this run: ${password}\n   Set SEED_PASSWORD in .env to choose your own.\n`);
+  }
+  return password ? hashPasswordSync(password) : undefined;
+}
+
+const DEMO_PASSWORD_HASH = demoPasswordHash();
+
 export class MemoryDatabase {
   companies: Map<string, Company> = new Map();
   users: Map<string, User> = new Map();
+  // Kept apart from users so a hash can never be returned with a user record.
+  passwordHashes: Map<string, string> = new Map();
   jobs: Map<string, Job> = new Map();
   candidates: Map<string, Candidate> = new Map();
   assessments: Map<string, Assessment> = new Map();
@@ -34,6 +52,7 @@ export class MemoryDatabase {
   public reset() {
     this.companies.clear();
     this.users.clear();
+    this.passwordHashes.clear();
     this.jobs.clear();
     this.candidates.clear();
     this.assessments.clear();
@@ -80,7 +99,10 @@ export class MemoryDatabase {
         updatedAt: now,
       },
     ];
-    users.forEach((u) => this.users.set(u.id, u));
+    users.forEach((u) => {
+      this.users.set(u.id, u);
+      if (DEMO_PASSWORD_HASH) this.passwordHashes.set(u.id, DEMO_PASSWORD_HASH);
+    });
 
     // 3. Jobs
     const jobs: Job[] = [
@@ -152,47 +174,13 @@ Output: [0, 1]
       starterCode: {
         javascript: `function solution(nums, target) {
   // Your code here
-  const map = new Map();
-  for (let j = 0; j < nums.length; j++) {
-    const val = nums[j];
-    if (map.has(val - target)) return [map.get(val - target), j];
-    if (map.has(val + target)) return [map.get(val + target), j];
-    if (!map.has(val)) map.set(val, j);
-  }
-  return [-1, -1];
 }`,
-        typescript: `function solution(nums: number[], target: number): [number, number] {
+        typescript: `function solution(nums: number[], target: number): number[] {
   // Your code here
-  const map = new Map<number, number>();
-  for (let j = 0; j < nums.length; j++) {
-    const val = nums[j];
-    if (map.has(val - target)) return [map.get(val - target)!, j];
-    if (map.has(val + target)) return [map.get(val + target)!, j];
-    if (!map.has(val)) map.set(val, j);
-  }
-  return [-1, -1];
 }`,
         python: `def solution(nums, target):
-    seen = {}
-    for j, val in enumerate(nums):
-        if (val - target) in seen:
-            return [seen[val - target], j]
-        if (val + target) in seen:
-            return [seen[val + target], j]
-        if val not in seen:
-            seen[val] = j
-    return [-1, -1]`,
-        cpp: `// C++ starter
-vector<int> solution(vector<int>& nums, int target) {
-    // Return indices {i, j}
-    return {-1, -1};
-}`,
-        java: `// Java starter
-public class Solution {
-    public static int[] solution(int[] nums, int target) {
-        return new int[]{-1, -1};
-    }
-}`,
+    # Your code here
+    pass`,
       },
       testCases: [
         {
@@ -268,57 +256,14 @@ Output: false
       createdAt: now,
       starterCode: {
         javascript: `function solution(s, k) {
-  function check(left, right, removesLeft) {
-    while (left < right) {
-      if (s[left] === s[right]) {
-        left++;
-        right--;
-      } else {
-        if (removesLeft === 0) return false;
-        return check(left + 1, right, removesLeft - 1) || check(left, right - 1, removesLeft - 1);
-      }
-    }
-    return true;
-  }
-  return check(0, s.length - 1, k);
+  // Your code here
 }`,
         typescript: `function solution(s: string, k: number): boolean {
-  function check(left: number, right: number, removesLeft: number): boolean {
-    while (left < right) {
-      if (s[left] === s[right]) {
-        left++;
-        right--;
-      } else {
-        if (removesLeft === 0) return false;
-        return check(left + 1, right, removesLeft - 1) || check(left, right - 1, removesLeft - 1);
-      }
-    }
-    return true;
-  }
-  return check(0, s.length - 1, k);
+  // Your code here
 }`,
         python: `def solution(s: str, k: int) -> bool:
-    def check(left, right, rem):
-        while left < right:
-            if s[left] == s[right]:
-                left += 1
-                right -= 1
-            else:
-                if rem == 0:
-                    return False
-                return check(left + 1, right, rem - 1) or check(left, right - 1, rem - 1)
-        return True
-    return check(0, len(s) - 1, k)`,
-        cpp: `// C++ starter
-bool solution(string s, int k) {
-    return true;
-}`,
-        java: `// Java starter
-public class Solution {
-    public static boolean solution(String s, int k) {
-        return true;
-    }
-}`,
+    # Your code here
+    pass`,
       },
       testCases: [
         {
@@ -391,96 +336,14 @@ Explanation:
       createdAt: now,
       starterCode: {
         javascript: `function solution(capacity, ops) {
-  const cache = new Map();
-  const results = [];
-
-  for (const op of ops) {
-    const type = op[0];
-    if (type === 'GET') {
-      const key = op[1];
-      if (!cache.has(key)) {
-        results.push(-1);
-      } else {
-        const val = cache.get(key);
-        cache.delete(key);
-        cache.set(key, val);
-        results.push(val);
-      }
-    } else if (type === 'PUT') {
-      const key = op[1];
-      const val = op[2];
-      if (cache.has(key)) {
-        cache.delete(key);
-      } else if (cache.size >= capacity) {
-        const oldestKey = cache.keys().next().value;
-        cache.delete(oldestKey);
-      }
-      cache.set(key, val);
-    }
-  }
-  return results;
+  // Your code here
 }`,
         typescript: `function solution(capacity: number, ops: Array<[string, number, number?]>): number[] {
-  const cache = new Map<number, number>();
-  const results: number[] = [];
-
-  for (const op of ops) {
-    const type = op[0];
-    if (type === 'GET') {
-      const key = op[1];
-      if (!cache.has(key)) {
-        results.push(-1);
-      } else {
-        const val = cache.get(key)!;
-        cache.delete(key);
-        cache.set(key, val);
-        results.push(val);
-      }
-    } else if (type === 'PUT') {
-      const key = op[1];
-      const val = op[2]!;
-      if (cache.has(key)) {
-        cache.delete(key);
-      } else if (cache.size >= capacity) {
-        const oldestKey = cache.keys().next().value;
-        if (oldestKey !== undefined) cache.delete(oldestKey);
-      }
-      cache.set(key, val);
-    }
-  }
-  return results;
+  // Your code here
 }`,
         python: `def solution(capacity, ops):
-    from collections import OrderedDict
-    cache = OrderedDict()
-    results = []
-    for op in ops:
-        t = op[0]
-        if t == "GET":
-            k = op[1]
-            if k in cache:
-                cache.move_to_end(k)
-                results.append(cache[k])
-            else:
-                results.append(-1)
-        elif t == "PUT":
-            k, v = op[1], op[2]
-            if k in cache:
-                cache.move_to_end(k)
-            cache[k] = v
-            if len(cache) > capacity:
-                cache.popitem(last=False)
-    return results`,
-        cpp: `// C++ starter
-vector<int> solution(int capacity, vector<vector<string>>& ops) {
-    return {};
-}`,
-        java: `// Java starter
-public class Solution {
-    public static int[] solution(int capacity, Object[][] ops) {
-        return new int[]{};
-    }
-}`,
+    # Your code here
+    pass`,
       },
       testCases: [
         {
@@ -697,7 +560,7 @@ public class Solution {
       sessionId: sessId,
       questionId: q1.id,
       language: 'typescript',
-      sourceCode: q1.starterCode?.typescript || '',
+      sourceCode: SEED_SOLUTIONS.q_1.typescript,
       status: 'ACCEPTED',
       score: 30,
       executionMs: 14,
@@ -719,7 +582,7 @@ public class Solution {
       sessionId: sessId,
       questionId: q2.id,
       language: 'typescript',
-      sourceCode: q2.starterCode?.typescript || '',
+      sourceCode: SEED_SOLUTIONS.q_2.typescript,
       status: 'ACCEPTED',
       score: 35,
       executionMs: 18,
@@ -741,7 +604,7 @@ public class Solution {
       sessionId: sessId,
       questionId: q3.id,
       language: 'typescript',
-      sourceCode: q3.starterCode?.typescript || '',
+      sourceCode: SEED_SOLUTIONS.q_3.typescript,
       status: 'ACCEPTED',
       score: 35,
       executionMs: 22,
@@ -783,7 +646,11 @@ public class Solution {
         windowBlurs: 0,
         fullscreenExits: 0,
         copyPastes: 0,
+        cameraInterruptions: 0,
+        devtoolsAttempts: 0,
       },
+      strikes: 0,
+      monitoring: { monitoredSeconds: 3600, coveragePercent: 100, gaps: [] },
       events: procEvents,
     };
 
@@ -850,7 +717,7 @@ public class Solution {
       sessionId: sessId,
       questionId: q1.id,
       language: 'javascript',
-      sourceCode: q1.starterCode?.javascript || '',
+      sourceCode: SEED_SOLUTIONS.q_1.javascript,
       status: 'ACCEPTED',
       score: 30,
       executionMs: 15,
@@ -872,7 +739,7 @@ public class Solution {
       sessionId: sessId,
       questionId: q2.id,
       language: 'javascript',
-      sourceCode: q2.starterCode?.javascript || '',
+      sourceCode: SEED_SOLUTIONS.q_2.javascript,
       status: 'ACCEPTED',
       score: 35,
       executionMs: 19,
@@ -974,7 +841,12 @@ function solution(capacity, ops) {
         windowBlurs: 2,
         fullscreenExits: 1,
         copyPastes: 2,
+        cameraInterruptions: 0,
+        devtoolsAttempts: 0,
       },
+      strikes: 5,
+      endedByStrikes: true,
+      monitoring: { monitoredSeconds: 3600, coveragePercent: 100, gaps: [] },
       events: procEvents,
     };
 

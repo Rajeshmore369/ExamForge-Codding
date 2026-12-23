@@ -11,7 +11,6 @@ import {
   Camera,
   Mic,
   Monitor,
-  UserCheck,
   RotateCcw,
   ThumbsUp,
   ThumbsDown,
@@ -23,7 +22,15 @@ import {
   Check,
   Eye,
 } from 'lucide-react';
-import { CandidateReport, ProctoringEvent } from '@platform/shared';
+import { CandidateReport, MonitoringGapReason, ProctoringEvent } from '@platform/shared';
+
+const GAP_LABELS: Record<MonitoringGapReason, string> = {
+  NO_SIGNAL: 'no signal from the browser',
+  CAMERA_OFF: 'camera off',
+  MICROPHONE_OFF: 'microphone off',
+  FACE_CHECK_OFF: 'face check not running',
+  AWAY_FROM_EXAM: 'exam page not in front',
+};
 
 interface CandidateReportViewProps {
   report: CandidateReport;
@@ -48,6 +55,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
 
   const isHighRisk = report.summary.integrityRisk === 'HIGH';
   const trustScore = report.summary.integrityScore;
+  const { monitoring } = report.session.proctoringSession;
   const submissions = report.session.submissions || {};
   const currentSubmission = submissions[selectedQuestionId];
   const currentQuestion = report.assessment.questions.find((q) => q.id === selectedQuestionId);
@@ -230,7 +238,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               >
                 {report.assignment.secretCode}
               </code>
-              {report.summary.totalViolations >= 5 && (
+              {report.session.proctoringSession.endedByStrikes && (
                 <span
                   style={{
                     fontSize: 10,
@@ -615,6 +623,24 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           {/* Right Column: Violation Matrix */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="glass-panel" style={{ padding: '16px', borderRadius: 'var(--radius-sm)' }}>
+              <h4 style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Time Monitored
+              </h4>
+              <strong style={{ fontSize: 20, color: monitoring.coveragePercent! < 90 ? '#f87171' : 'var(--text-primary)' }}>
+                {monitoring.coveragePercent}%
+              </strong>
+              {monitoring.gaps.length > 0 && (
+                <ul style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 16, marginTop: 8 }}>
+                  {monitoring.gaps.map((gap) => (
+                    <li key={gap.from}>
+                      {new Date(gap.from).toLocaleTimeString()}: {GAP_LABELS[gap.reason]} for{' '}
+                      {Math.max(1, Math.round((Date.parse(gap.to) - Date.parse(gap.from)) / 1000))} s
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="glass-panel" style={{ padding: '16px', borderRadius: 'var(--radius-sm)' }}>
               <h4 style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Violation Matrix
               </h4>
@@ -627,6 +653,8 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                   { label: 'Window Blurs', count: report.session.proctoringSession.violationsCount.windowBlurs },
                   { label: 'Fullscreen Exits', count: report.session.proctoringSession.violationsCount.fullscreenExits },
                   { label: 'Copy / Paste Attempts', count: report.session.proctoringSession.violationsCount.copyPastes },
+                  { label: 'Camera / Mic Interruptions', count: report.session.proctoringSession.violationsCount.cameraInterruptions },
+                  { label: 'Developer Tools Attempts', count: report.session.proctoringSession.violationsCount.devtoolsAttempts },
                 ].map((item, idx) => (
                   <div
                     key={idx}
@@ -704,6 +732,11 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               </div>
             </div>
 
+            {currentSubmission?.autoSubmitted && (
+              <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                The candidate did not press Submit for this code. It was saved while they typed and graded when the exam ended.
+              </p>
+            )}
             {currentSubmission ? (
               <div>
                 <pre
@@ -771,73 +804,15 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div>
                 <h3 style={{ fontSize: 15, fontWeight: 800, color: 'var(--text-primary)' }}>
-                  Biometric Telemetry & Visual Evidence Gallery
+                  Camera Pictures
                 </h3>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Real-time webcam frames watermarked with biometric telemetry during pre-check and integrity events.
+                  Taken by the candidate's browser when a proctoring event happened. The browser can be tampered with, so treat these as signals to review and not as proof.
                 </p>
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-              {/* Baseline ID Check Frame */}
-              <div
-                style={{
-                  borderRadius: 'var(--radius-xs)',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--bg-input)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    height: 180,
-                    background: 'var(--bg-card)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative',
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 70,
-                      height: 70,
-                      borderRadius: '50%',
-                      border: '2px dashed var(--accent-success)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--accent-success)',
-                    }}
-                  >
-                    <UserCheck size={32} />
-                  </div>
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: 8,
-                      left: 8,
-                      fontSize: 9,
-                      fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'rgba(16, 185, 129, 0.2)',
-                      color: '#34d399',
-                      fontFamily: 'monospace',
-                    }}
-                  >
-                    BASELINE PRE-CHECK VERIFIED
-                  </span>
-                </div>
-                <div style={{ padding: 10 }}>
-                  <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-primary)' }}>Initial ID Verification</div>
-                  <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                    Candidate webcam & audio stream verified during hardware pre-flight.
-                  </p>
-                </div>
-              </div>
-
               {/* Event Evidence Frames */}
               {report.session.proctoringSession.events
                 .filter((e) => e.evidenceUrl)
@@ -956,7 +931,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <div>
                 <h3 style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>
-                  Biometric Evidence Frame • {selectedEvidenceModal.type.replace(/_/g, ' ')}
+                  Camera picture • {selectedEvidenceModal.type.replace(/_/g, ' ')}
                 </h3>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                   Recorded at {new Date(selectedEvidenceModal.occurredAt).toLocaleString()}
@@ -985,7 +960,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             </div>
 
             <div style={{ fontSize: 12, color: 'var(--text-secondary)', background: 'var(--bg-input)', padding: 10, borderRadius: 'var(--radius-xs)' }}>
-              <strong>Telemetry Context:</strong> {JSON.stringify(selectedEvidenceModal.metadata || {})}
+              <strong>What happened:</strong> {String(selectedEvidenceModal.metadata?.message ?? 'None')}
             </div>
           </div>
         </div>

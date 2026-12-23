@@ -9,7 +9,7 @@ interface ExamAuthViewProps {
 }
 
 export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, initialCode = '' }) => {
-  const [secretCode, setSecretCode] = useState(initialCode || 'CODE-AC88');
+  const [secretCode, setSecretCode] = useState(initialCode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -102,7 +102,7 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
               <input
                 type="text"
                 required
-                placeholder="e.g. CODE-AC88"
+                placeholder="CODE-XXXX"
                 value={secretCode}
                 onChange={(e) => setSecretCode(e.target.value.toUpperCase())}
                 style={{
@@ -145,53 +145,6 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
             <ArrowRight size={16} />
           </button>
         </form>
-
-        {/* Demo Fast Codes */}
-        <div
-          style={{
-            marginTop: 20,
-            paddingTop: 16,
-            borderTop: '1px solid #1e293b',
-          }}
-        >
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#64748b', marginBottom: 8, textAlign: 'center' }}>
-            TEST DEMO ACCESS CODES:
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => setSecretCode('CODE-AC88')}
-              style={{
-                padding: '8px',
-                borderRadius: 6,
-                background: '#0a0d14',
-                border: '1px solid #1e293b',
-                color: '#cbd5e1',
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Alex Chen: <code style={{ color: '#38bdf8' }}>CODE-AC88</code>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSecretCode('CODE-SM21')}
-              style={{
-                padding: '8px',
-                borderRadius: 6,
-                background: '#0a0d14',
-                border: '1px solid #1e293b',
-                color: '#cbd5e1',
-                fontSize: 11,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Sophia M: <code style={{ color: '#34d399' }}>CODE-SM21</code>
-            </button>
-          </div>
-        </div>
 
         {/* Requirements Bullet list */}
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#64748b' }}>

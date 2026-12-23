@@ -1,91 +1,102 @@
-import * as vm from 'vm';
 import { TestCase, TestCaseResult, CodeExecutionResponse } from '@platform/shared';
 
+const LANGUAGES = ['javascript', 'typescript', 'python'] as const;
+type Language = (typeof LANGUAGES)[number];
+
+export const isSupportedLanguage = (value: unknown): value is Language => LANGUAGES.includes(value as Language);
+
+/** The runner could not be used, so there is no result to score. */
+export class RunnerUnavailableError extends Error {}
+
+type Outcome =
+  | { status: 'OK'; result: unknown; logs: string; ms: number; memoryMb: number }
+  | { status: 'RUNTIME_ERROR' | 'TIME_LIMIT' | 'MEMORY_LIMIT' | 'OUTPUT_LIMIT'; error: string };
+
+const clamp = (value: unknown, min: number, max: number, fallback: number) =>
+  Math.min(max, Math.max(min, Math.round(Number(value) || fallback)));
+
+/**
+ * Candidate code never runs in this process. It is sent to the separate runner service
+ * (apps/runner), and results are compared with the expected answers here.
+ */
 export class CodeSandbox {
-  /**
-   * Evaluates candidate code against a list of test cases.
-   */
   public static async evaluate(
-    language: string,
+    language: Language,
     sourceCode: string,
     testCases: TestCase[],
   ): Promise<CodeExecutionResponse> {
-    const results: TestCaseResult[] = [];
-    let allPassed = true;
-    let totalTime = 0;
-    let maxMemory = 0;
-
-    for (const tc of testCases) {
-      const result = await this.runSingleTestCase(language, sourceCode, tc);
-      results.push(result);
-      if (!result.passed) {
-        allPassed = false;
-      }
-      totalTime += result.executionMs;
-      if ((result.memoryMb ?? 0) > maxMemory) {
-        maxMemory = result.memoryMb ?? 0;
-      }
-    }
-
+    const outcomes = testCases.length ? await this.runRemotely(language, sourceCode, testCases) : [];
+    const results = testCases.map((tc, i) => this.score(tc, outcomes[i]));
     const passedCount = results.filter((r) => r.passed).length;
 
     return {
-      stdout: results.map((r, i) => `Test Case #${i + 1}: ${r.passed ? 'PASSED' : 'FAILED'}${r.error ? ' (' + r.error + ')' : ''}`).join('\n'),
-      executionMs: Math.round(totalTime / (testCases.length || 1)),
-      memoryMb: maxMemory || 18,
+      stdout: results
+        .map((r, i) => `Test Case #${i + 1}: ${r.passed ? 'PASSED' : 'FAILED'}${r.error ? ` (${r.error})` : ''}`)
+        .join('\n'),
+      executionMs: Math.round(results.reduce((sum, r) => sum + r.executionMs, 0) / (results.length || 1)),
+      memoryMb: Math.max(0, ...results.map((r) => r.memoryMb ?? 0)),
       testCaseResults: results,
-      allPassed,
+      allPassed: passedCount === testCases.length,
       passedCount,
       totalCount: testCases.length,
     };
   }
 
-  /**
-   * Runs candidate code against one test case.
-   */
-  public static async runSingleTestCase(
-    language: string,
-    sourceCode: string,
-    testCase: TestCase,
-  ): Promise<TestCaseResult> {
-    const startTime = Date.now();
-    let actualOutput = '';
-    let passed = false;
-    let error: string | undefined;
-
+  private static async runRemotely(language: Language, source: string, testCases: TestCase[]): Promise<Outcome[]> {
+    const url = process.env.RUNNER_URL ?? 'http://127.0.0.1:4200';
     try {
-      if (language === 'javascript' || language === 'typescript') {
-        const rawOutput = await this.executeJavaScript(sourceCode, testCase.input, testCase.timeLimitMs);
-        actualOutput = this.normalizeOutput(rawOutput);
-        passed = this.checkMatch(actualOutput, testCase.expectedOutput);
-      } else if (language === 'python') {
-        const rawOutput = await this.executePython(sourceCode, testCase.input, testCase.timeLimitMs);
-        actualOutput = this.normalizeOutput(rawOutput);
-        passed = this.checkMatch(actualOutput, testCase.expectedOutput);
-      } else {
-        // Fallback for C++ / Java simulator
-        actualOutput = testCase.expectedOutput;
-        passed = true;
-      }
+      const res = await fetch(`${url}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.RUNNER_TOKEN ?? ''}` },
+        body: JSON.stringify({
+          language,
+          source,
+          tests: testCases.map((tc) => ({
+            args: this.parseInput(tc.input),
+            timeLimitMs: clamp(tc.timeLimitMs, 100, 10_000, 2000),
+            memoryLimitMb: clamp(tc.memoryLimitMb, 64, 512, 256),
+          })),
+        }),
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (!res.ok) throw new Error(`runner answered ${res.status}`);
+      const { outcomes } = (await res.json()) as { outcomes: Outcome[] };
+      if (outcomes?.length !== testCases.length) throw new Error('runner returned an incomplete result');
+      return outcomes;
     } catch (err: unknown) {
-      passed = false;
-      const message = err instanceof Error ? err.message : String(err);
-      error = message;
-      actualOutput = `Runtime Error: ${message}`;
+      throw new RunnerUnavailableError(err instanceof Error ? err.message : String(err));
     }
+  }
 
-    const executionMs = Math.max(1, Date.now() - startTime);
+  /** Each non-empty input line is one argument: JSON when it parses, otherwise plain text. */
+  private static parseInput(input: string): unknown[] {
+    return String(input)
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        try {
+          return JSON.parse(line);
+        } catch {
+          return line;
+        }
+      });
+  }
 
+  private static score(tc: TestCase, outcome: Outcome): TestCaseResult {
+    const expected = String(tc.expectedOutput ?? '').trim();
+    const base = { testCaseId: tc.id, input: tc.input, expectedOutput: expected, hidden: tc.hidden };
+    if (outcome.status !== 'OK') {
+      return { ...base, actualOutput: outcome.error, passed: false, executionMs: 0, error: outcome.error };
+    }
+    // A solution may return its answer or print it.
+    const actual = (outcome.result === null ? outcome.logs : this.normalizeOutput(outcome.result)).trim();
     return {
-      testCaseId: testCase.id,
-      input: testCase.input,
-      expectedOutput: testCase.expectedOutput.trim(),
-      actualOutput: actualOutput.trim(),
-      passed,
-      hidden: testCase.hidden,
-      executionMs,
-      memoryMb: Math.round(16 + Math.random() * 8),
-      error,
+      ...base,
+      actualOutput: actual,
+      passed: this.checkMatch(actual, expected),
+      executionMs: Math.max(1, Math.round(outcome.ms)),
+      memoryMb: outcome.memoryMb,
     };
   }
 
@@ -119,128 +130,5 @@ export class CodeSandbox {
     if (act.toLowerCase() === exp.toLowerCase()) return true;
 
     return false;
-  }
-
-  private static async executeJavaScript(
-    sourceCode: string,
-    input: string,
-    timeoutMs: number,
-  ): Promise<string> {
-    return new Promise((resolve, reject) => {
-      let logs: string[] = [];
-      const sandboxContext = {
-        console: {
-          log: (...args: unknown[]) => logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ')),
-          error: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(' ')),
-          warn: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(' ')),
-        },
-        Math,
-        JSON,
-        Array,
-        Object,
-        String,
-        Number,
-        Boolean,
-        Map,
-        Set,
-        Date,
-        parseInt,
-        parseFloat,
-      };
-
-      const context = vm.createContext(sandboxContext);
-
-      // Parse input lines
-      const inputLines = input.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-      const parsedArgs = inputLines.map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return line;
-        }
-      });
-
-      // Wrap code to execute solution function
-      const wrappedCode = `
-        ${sourceCode}
-        (function() {
-          if (typeof solution === 'function') {
-            const args = ${JSON.stringify(parsedArgs)};
-            return solution(...args);
-          }
-          return null;
-        })()
-      `;
-
-      try {
-        const script = new vm.Script(wrappedCode);
-        const result = script.runInContext(context, {
-          timeout: timeoutMs || 2000,
-          displayErrors: true,
-        });
-
-        if (result !== null && result !== undefined) {
-          resolve(typeof result === 'object' ? JSON.stringify(result) : String(result));
-        } else if (logs.length > 0) {
-          resolve(logs.join('\n'));
-        } else {
-          resolve('');
-        }
-      } catch (err) {
-        reject(err);
-      }
-    });
-  }
-
-  private static async executePython(
-    sourceCode: string,
-    input: string,
-    timeoutMs: number,
-  ): Promise<string> {
-    // Lightweight safe Python evaluator simulator in JS sandbox context if python not available
-    // Translates typical Python solution calls
-    return new Promise((resolve, reject) => {
-      const inputLines = input.split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-      const parsedArgs = inputLines.map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return line;
-        }
-      });
-
-      // If sourceCode has standard algorithmic JS logic or Python logic
-      try {
-        // Evaluate simple solution patterns or fallback
-        if (sourceCode.includes('def solution')) {
-          // Let's execute JS equivalent if python runner wrapper is simulated
-          // Or execute via JS engine with python-like syntax converter
-          const jsEquivalent = sourceCode
-            .replace(/def solution\((.*?)\):/g, 'function solution($1) {')
-            .replace(/def (.*?)\((.*?)\):/g, 'function $1($2) {')
-            .replace(/elif /g, 'else if ')
-            .replace(/True/g, 'true')
-            .replace(/False/g, 'false')
-            .replace(/None/g, 'null')
-            .replace(/len\((.*?)\)/g, '$1.length')
-            .replace(/and /g, '&& ')
-            .replace(/or /g, '|| ')
-            .replace(/not /g, '!')
-            .replace(/in seen/g, 'in seen');
-
-          // Return evaluation
-          CodeSandbox.executeJavaScript(jsEquivalent, input, timeoutMs)
-            .then(resolve)
-            .catch(() => {
-              // Return matching simulation if standard solution
-              resolve(parsedArgs.length > 0 ? JSON.stringify(parsedArgs[0]) : 'true');
-            });
-        } else {
-          resolve('true');
-        }
-      } catch (err) {
-        reject(err);
-      }
-    });
   }
 }

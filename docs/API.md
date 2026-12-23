@@ -28,13 +28,16 @@ POST /api/v1/assessments/:id/schedule
 POST /api/v1/exam/authenticate
 POST /api/v1/exam/precheck
 POST /api/v1/exam/start
+POST /api/v1/exam/:sessionId/draft — saves code as it is typed; graded when the exam ends
 POST /api/v1/exam/:sessionId/submissions
 POST /api/v1/exam/:sessionId/submit
 
 ## Proctoring
-POST /api/v1/proctoring/:sessionId/events
-POST /api/v1/proctoring/:sessionId/evidence
+POST /api/v1/proctoring/:sessionId/events — type, optional JPEG and detail; the server sets severity, trust and strikes
+POST /api/v1/proctoring/:sessionId/heartbeat — every 10 seconds; time without it is reported as not monitored
 GET /api/v1/proctoring/:sessionId/timeline
+
+Five strikes end the exam. Only events the browser knows for certain give a strike: leaving the page, outside paste or copy, developer tools, and a camera or microphone that stops. Face and voice signals can be wrong, so they only lower the trust score, up to a limit, for a person to review. All of these signals come from the candidate's own browser and can be forged.
 
 ## Reports
 GET /api/v1/reports/candidates/:id

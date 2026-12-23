@@ -5,15 +5,28 @@ import {
   Camera,
   Mic,
   Monitor,
-  CheckCircle2,
   AlertTriangle,
   ShieldCheck,
   ArrowRight,
   Wifi,
   UserCheck,
 } from 'lucide-react';
-import { ExamSession, Assessment, Candidate } from '@platform/shared';
-import { stopAllProctoringStreams } from '../../lib/proctoringEngine';
+import { ExamSession, Assessment, Candidate, MAX_STRIKES } from '@platform/shared';
+import { api } from '../../lib/api';
+import { AudioMonitor, openCameraAndMicrophone } from '../../lib/proctoringEngine';
+
+const describeProblem = (err: unknown): string => {
+  switch (err instanceof DOMException ? err.name : '') {
+    case 'NotAllowedError':
+      return 'Access was refused. Allow the camera and microphone for this site in your browser settings, then try again.';
+    case 'NotFoundError':
+      return 'No camera or no microphone was found. Connect both, then try again.';
+    case 'NotReadableError':
+      return 'Another program is using your camera or microphone. Close it, then try again.';
+    default:
+      return 'The camera and microphone could not be opened. Check that both are connected, then try again.';
+  }
+};
 
 interface ExamPreCheckViewProps {
   session: ExamSession;
@@ -33,11 +46,14 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
   candidate,
   onCompletePreCheck,
 }) => {
-  const [cameraActive, setCameraActive] = useState(false);
-  const [micActive, setMicActive] = useState(false);
-  const [micLevel, setMicLevel] = useState(65);
-  const [browserValid, setBrowserValid] = useState(true);
-  const [latency, setLatency] = useState(28);
+  const [devicesReady, setDevicesReady] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
+  const [heardSound, setHeardSound] = useState(false);
+  const [browserValid, setBrowserValid] = useState<boolean | null>(null);
+  const [latency, setLatency] = useState<number | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
   const [agreedToRules, setAgreedToRules] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -45,89 +61,58 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
-    let isCancelled = false;
-
-    // Attempt real getUserMedia stream
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ video: true, audio: true })
-        .then((stream) => {
-          if (isCancelled) {
-            stream.getTracks().forEach((t) => {
-              try {
-                t.stop();
-                t.enabled = false;
-              } catch {}
-            });
-            return;
-          }
-          streamRef.current = stream;
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-            videoRef.current.play().catch(() => {});
-          }
-          setCameraActive(true);
-          setMicActive(true);
-        })
-        .catch(() => {
-          if (!isCancelled) {
-            setCameraActive(true);
-            setMicActive(true);
-          }
-        });
-    } else {
-      setCameraActive(true);
-      setMicActive(true);
-    }
-
-    // Audio level meter simulation
-    const interval = setInterval(() => {
-      setMicLevel(Math.floor(40 + Math.random() * 45));
-    }, 150);
-
-    return () => {
-      isCancelled = true;
-      clearInterval(interval);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => {
-          try {
-            t.stop();
-            t.enabled = false;
-          } catch {}
-        });
-        streamRef.current = null;
-      }
-      if (videoRef.current) {
-        videoRef.current.srcObject = null;
-      }
-    };
+    setBrowserValid('mediaDevices' in navigator && 'AudioContext' in window && 'WebAssembly' in window);
+    api.measureLatency().then(setLatency, () => setLatency(null));
   }, []);
 
-  const handleStartExam = async () => {
-    if (!agreedToRules) return;
-    setLoading(true);
+  // Opens the devices, and again each time the candidate asks to retry
+  useEffect(() => {
+    let cancelled = false;
+    let monitor: AudioMonitor | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const lost = () => {
+      if (cancelled) return;
+      setDevicesReady(false);
+      setProblem('Your camera or microphone was disconnected. Connect it, then try again.');
+    };
 
-    // Stop pre-check stream so ExamIDE gets a clean, fresh stream
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => {
-        try {
-          t.stop();
-          t.enabled = false;
-        } catch {}
-      });
+    setProblem(null);
+    openCameraAndMicrophone().then(
+      (stream) => {
+        if (cancelled) return stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = stream;
+        stream.getTracks().forEach((t) => (t.onended = lost));
+        if (videoRef.current) videoRef.current.srcObject = stream;
+        monitor = new AudioMonitor(stream);
+        timer = setInterval(() => {
+          const { level } = monitor!.read();
+          setMicLevel(level);
+          if (level > 0) setHeardSound(true);
+        }, 150);
+        setDevicesReady(true);
+      },
+      (err) => !cancelled && setProblem(describeProblem(err)),
+    );
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      monitor?.close();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
+    };
+  }, [attempt]);
+
+  const canStart = devicesReady && browserValid === true && agreedToRules && !loading;
+
+  const handleStartExam = async () => {
+    if (!canStart) return;
+    setLoading(true);
+    setStartError(null);
     try {
-      await onCompletePreCheck({
-        camera: cameraActive,
-        microphone: micActive,
-        browser: browserValid,
-        latency,
-      });
-    } finally {
+      await onCompletePreCheck({ camera: true, microphone: true, browser: true, latency: latency ?? 0 });
+    } catch (err: unknown) {
+      setStartError(err instanceof Error ? err.message : 'The exam could not be started. Please try again.');
       setLoading(false);
     }
   };
@@ -159,11 +144,11 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: 4,
-                background: cameraActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: cameraActive ? '#34d399' : '#f87171',
+                background: devicesReady ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                color: devicesReady ? '#34d399' : '#f87171',
               }}
             >
-              {cameraActive ? 'VERIFIED' : 'REQUIRED'}
+              {devicesReady ? 'CAMERA ON' : 'REQUIRED'}
             </span>
           </div>
 
@@ -190,7 +175,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 height: '100%',
                 objectFit: 'cover',
                 transform: 'scaleX(-1)',
-                display: cameraActive ? 'block' : 'none',
+                display: devicesReady ? 'block' : 'none',
               }}
             />
 
@@ -223,30 +208,25 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               </div>
             </div>
 
-            {/* Sensor Pill */}
-            <div
-              style={{
-                position: 'absolute',
-                bottom: 8,
-                left: 8,
-                background: 'rgba(10, 13, 20, 0.85)',
-                padding: '3px 8px',
-                borderRadius: 4,
-                fontSize: 10,
-                fontWeight: 600,
-                color: '#34d399',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 5,
-              }}
-            >
-              <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#10b981' }} />
-              Webcam Feed Online
-            </div>
+            {problem && (
+              <div
+                role="alert"
+                style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 20, background: '#090d14', textAlign: 'center' }}
+              >
+                <AlertTriangle size={24} color="#f87171" />
+                <p style={{ fontSize: 13, color: '#f1f5f9' }}>{problem}</p>
+                <button
+                  onClick={() => setAttempt((n) => n + 1)}
+                  style={{ padding: '6px 14px', borderRadius: 6, background: '#2563eb', border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Try again
+                </button>
+              </div>
+            )}
           </div>
 
           <p style={{ fontSize: 12, color: '#64748b' }}>
-            Ensure your face is centered and well-lit. AI proctoring tracks presence throughout the test.
+            Sit so that your face is inside the frame, with light in front of you. You need to be visible during the whole test.
           </p>
         </div>
 
@@ -264,7 +244,9 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500 }}>
                   <Mic size={14} color="#3b82f6" /> Microphone Input
                 </div>
-                <span style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>Active</span>
+                <span style={{ fontSize: 11, color: devicesReady && heardSound ? '#34d399' : '#fbbf24', fontWeight: 600 }}>
+                  {!devicesReady ? 'Required' : heardSound ? 'Working' : 'No sound yet. Say something.'}
+                </span>
               </div>
               <div style={{ height: 4, background: '#1e293b', borderRadius: 2, overflow: 'hidden' }}>
                 <div
@@ -283,7 +265,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500 }}>
                 <Wifi size={14} color="#0ea5e9" /> Network Latency
               </div>
-              <span style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>{latency} ms</span>
+              <span style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>{latency === null ? 'Not measured' : `${latency} ms`}</span>
             </div>
 
             {/* Browser Environment */}
@@ -291,7 +273,9 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500 }}>
                 <Monitor size={14} color="#6366f1" /> Browser Assessment Environment
               </div>
-              <span style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>Ready</span>
+              <span style={{ fontSize: 11, color: browserValid === false ? '#f87171' : '#34d399', fontWeight: 600 }}>
+                {browserValid === false ? 'Not supported. Use a current Chrome, Edge, Firefox or Safari.' : 'Supported'}
+              </span>
             </div>
           </div>
 
@@ -301,9 +285,10 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               <ShieldCheck size={15} color="#2563eb" /> Integrity & Strike Policy
             </h4>
             <ul style={{ fontSize: 12, color: '#94a3b8', paddingLeft: 16, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <li>Webcam & audio AI proctoring tracks presence throughout the test.</li>
-              <li>Leaving this browser tab or switching windows triggers warning strikes.</li>
-              <li>Accumulating <strong>5 violation warnings</strong> results in <strong>automatic submission</strong>.</li>
+              <li>Your camera and microphone stay on until you finish. They are checked on your own device, and no video or sound is recorded.</li>
+              <li>When something needs review, such as no face or a second face, one still picture is sent to the hiring team.</li>
+              <li>Leaving this page, pasting outside text, opening developer tools or turning the camera off gives a warning. <strong>{MAX_STRIKES} warnings end the exam.</strong></li>
+              <li>Your code is saved as you type and graded when time runs out.</li>
             </ul>
 
             <label
@@ -329,23 +314,25 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
         </div>
       </div>
 
+      {startError && <p role="alert" style={{ textAlign: 'center', fontSize: 13, color: '#f87171' }}>{startError}</p>}
+
       {/* Start Button */}
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
         <button
           onClick={handleStartExam}
-          disabled={!agreedToRules || loading}
+          disabled={!canStart}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 8,
             padding: '12px 28px',
             borderRadius: 8,
-            background: agreedToRules ? '#2563eb' : '#1e293b',
-            color: agreedToRules ? '#fff' : '#64748b',
+            background: canStart ? '#2563eb' : '#1e293b',
+            color: canStart ? '#fff' : '#64748b',
             border: 'none',
             fontWeight: 600,
             fontSize: 14,
-            cursor: agreedToRules ? 'pointer' : 'not-allowed',
+            cursor: canStart ? 'pointer' : 'not-allowed',
             transition: 'background 0.15s ease',
           }}
         >

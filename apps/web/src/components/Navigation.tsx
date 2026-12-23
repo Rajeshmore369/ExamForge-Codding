@@ -10,6 +10,7 @@ import {
   History,
   Terminal,
   Building2,
+  LogOut,
   RotateCcw,
   Sun,
   Moon,
@@ -25,8 +26,10 @@ interface NavigationProps {
   setMode: (m: AppMode) => void;
   hrTab: HRTab;
   setHrTab: (t: HRTab) => void;
-  onLaunchExamCode?: (code: string) => void;
   onResetData?: () => Promise<void>;
+  staffName?: string;
+  canManage?: boolean;
+  onSignOut?: () => Promise<void>;
   apiOnline?: boolean;
 }
 
@@ -35,8 +38,10 @@ export const Navigation: React.FC<NavigationProps> = ({
   setMode,
   hrTab,
   setHrTab,
-  onLaunchExamCode,
   onResetData,
+  staffName,
+  canManage = false,
+  onSignOut,
   apiOnline = true,
 }) => {
   const [resetting, setResetting] = useState(false);
@@ -198,7 +203,7 @@ export const Navigation: React.FC<NavigationProps> = ({
 
         {/* Navigation Tabs or Quick Links */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {mode === 'HR' ? (
+          {mode === 'HR' && staffName ? (
             <nav style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               {[
                 { id: 'dashboard', label: 'Dashboard', icon: ShieldCheck },
@@ -207,7 +212,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                 { id: 'assessments', label: 'Assessment Studio', icon: Code2 },
                 { id: 'reports', label: 'Reports', icon: FileCheck },
                 { id: 'audit', label: 'Audit Log', icon: History },
-              ].map((tab) => {
+              ].filter((tab) => tab.id !== 'audit' || canManage).map((tab) => {
                 const Icon = tab.icon;
                 const active = hrTab === tab.id;
                 return (
@@ -234,41 +239,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                 );
               })}
             </nav>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Demo Codes:</span>
-              <button
-                onClick={() => onLaunchExamCode?.('CODE-AC88')}
-                style={{
-                  padding: '4px 8px',
-                  borderRadius: 'var(--radius-xs)',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--bg-card)',
-                  color: 'var(--text-secondary)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Alex Chen (CODE-AC88)
-              </button>
-              <button
-                onClick={() => onLaunchExamCode?.('CODE-SM21')}
-                style={{
-                  padding: '4px 8px',
-                  borderRadius: 'var(--radius-xs)',
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--bg-card)',
-                  color: 'var(--text-secondary)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Sophia M. (CODE-SM21)
-              </button>
-            </div>
-          )}
+          ) : null}
 
           <div style={{ height: 18, width: 1, background: 'var(--border-color)' }} />
 
@@ -364,6 +335,29 @@ export const Navigation: React.FC<NavigationProps> = ({
             >
               <RotateCcw size={12} className={resetting ? 'animate-spin' : ''} />
               {resetSuccess ? 'Reset Done' : resetting ? 'Resetting...' : 'Reset'}
+            </button>
+          )}
+
+          {staffName && (
+            <button
+              onClick={onSignOut}
+              title={`Signed in as ${staffName}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '5px 9px',
+                borderRadius: 'var(--radius-xs)',
+                border: '1px solid var(--border-color)',
+                background: 'var(--bg-card)',
+                color: 'var(--text-secondary)',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              <LogOut size={12} />
+              Sign out
             </button>
           )}
 

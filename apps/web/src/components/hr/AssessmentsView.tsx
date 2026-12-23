@@ -39,9 +39,9 @@ const QUESTION_BANK_TEMPLATES: Partial<Question>[] = [
     inputFormat: 'Line 1: Array of integers nums. Line 2: target integer',
     outputFormat: 'Array of 2 indices [index1, index2]',
     starterCode: {
-      javascript: `function twoSum(nums, target) {\n  const map = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    const complement = target - nums[i];\n    if (map.has(complement)) return [map.get(complement), i];\n    map.set(nums[i], i);\n  }\n  return [];\n}`,
-      typescript: `function twoSum(nums: number[], target: number): number[] {\n  const map = new Map<number, number>();\n  for (let i = 0; i < nums.length; i++) {\n    const complement = target - nums[i];\n    if (map.has(complement)) return [map.get(complement)!, i];\n    map.set(nums[i], i);\n  }\n  return [];\n}`,
-      python: `def two_sum(nums, target):\n    seen = {}\n    for i, num in enumerate(nums):\n        if target - num in seen:\n            return [seen[target - num], i]\n        seen[num] = i\n    return []`,
+      javascript: `function solution(nums, target) {\n  // Your code here\n}`,
+      typescript: `function solution(nums: number[], target: number): number[] {\n  // Your code here\n}`,
+      python: `def solution(nums, target):\n    # Your code here\n    pass`,
     },
     testCases: [
       {
@@ -81,9 +81,9 @@ const QUESTION_BANK_TEMPLATES: Partial<Question>[] = [
     inputFormat: 'Single string s',
     outputFormat: 'boolean (true or false)',
     starterCode: {
-      javascript: `function isValid(s) {\n  const stack = [];\n  const map = { ')': '(', '}': '{', ']': '[' };\n  for (let c of s) {\n    if (map[c]) {\n      if (stack.pop() !== map[c]) return false;\n    } else {\n      stack.push(c);\n    }\n  }\n  return stack.length === 0;\n}`,
-      typescript: `function isValid(s: string): boolean {\n  const stack: string[] = [];\n  const map: Record<string, string> = { ')': '(', '}': '{', ']': '[' };\n  for (const c of s) {\n    if (map[c]) {\n      if (stack.pop() !== map[c]) return false;\n    } else {\n      stack.push(c);\n    }\n  }\n  return stack.length === 0;\n}`,
-      python: `def is_valid(s: str) -> bool:\n    stack = []\n    mapping = {')': '(', '}': '{', ']': '['}\n    for char in s:\n        if char in mapping:\n            if not stack or stack.pop() != mapping[char]:\n                return False\n        else:\n            stack.append(char)\n    return not stack`,
+      javascript: `function solution(s) {\n  // Your code here\n}`,
+      typescript: `function solution(s: string): boolean {\n  // Your code here\n}`,
+      python: `def solution(s):\n    # Your code here\n    pass`,
     },
     testCases: [
       {
@@ -123,9 +123,9 @@ const QUESTION_BANK_TEMPLATES: Partial<Question>[] = [
     inputFormat: 'String s',
     outputFormat: 'Integer representing the length of the longest substring',
     starterCode: {
-      javascript: `function lengthOfLongestSubstring(s) {\n  let maxLen = 0, start = 0;\n  const map = new Map();\n  for (let i = 0; i < s.length; i++) {\n    if (map.has(s[i]) && map.get(s[i]) >= start) {\n      start = map.get(s[i]) + 1;\n    }\n    map.set(s[i], i);\n    maxLen = Math.max(maxLen, i - start + 1);\n  }\n  return maxLen;\n}`,
-      typescript: `function lengthOfLongestSubstring(s: string): number {\n  let maxLen = 0, start = 0;\n  const map = new Map<string, number>();\n  for (let i = 0; i < s.length; i++) {\n    if (map.has(s[i]) && (map.get(s[i]) as number) >= start) {\n      start = (map.get(s[i]) as number) + 1;\n    }\n    map.set(s[i], i);\n    maxLen = Math.max(maxLen, i - start + 1);\n  }\n  return maxLen;\n}`,
-      python: `def length_of_longest_substring(s: str) -> int:\n    seen = {}\n    max_len = start = 0\n    for i, ch in enumerate(s):\n        if ch in seen and seen[ch] >= start:\n            start = seen[ch] + 1\n        seen[ch] = i\n        max_len = max(max_len, i - start + 1)\n    return max_len`,
+      javascript: `function solution(s) {\n  // Your code here\n}`,
+      typescript: `function solution(s: string): number {\n  // Your code here\n}`,
+      python: `def solution(s):\n    # Your code here\n    pass`,
     },
     testCases: [
       {
@@ -165,9 +165,9 @@ const QUESTION_BANK_TEMPLATES: Partial<Question>[] = [
     inputFormat: 'Commands and values',
     outputFormat: 'Sequence of returns',
     starterCode: {
-      javascript: `class LRUCache {\n  constructor(capacity) {\n    this.capacity = capacity;\n    this.cache = new Map();\n  }\n  get(key) {\n    if (!this.cache.has(key)) return -1;\n    const val = this.cache.get(key);\n    this.cache.delete(key);\n    this.cache.set(key, val);\n    return val;\n  }\n  put(key, value) {\n    if (this.cache.has(key)) this.cache.delete(key);\n    else if (this.cache.size >= this.capacity) {\n      this.cache.delete(this.cache.keys().next().value);\n    }\n    this.cache.set(key, value);\n  }\n}`,
-      typescript: `class LRUCache {\n  private capacity: number;\n  private cache = new Map<number, number>();\n  constructor(capacity: number) {\n    this.capacity = capacity;\n  }\n  get(key: number): number {\n    if (!this.cache.has(key)) return -1;\n    const val = this.cache.get(key)!;\n    this.cache.delete(key);\n    this.cache.set(key, val);\n    return val;\n  }\n  put(key: number, value: number): void {\n    if (this.cache.has(key)) this.cache.delete(key);\n    else if (this.cache.size >= this.capacity) {\n      this.cache.delete(this.cache.keys().next().value!);\n    }\n    this.cache.set(key, value);\n  }\n}`,
-      python: `from collections import OrderedDict\n\nclass LRUCache:\n    def __init__(self, capacity: int):\n        self.capacity = capacity\n        self.cache = OrderedDict()\n    def get(self, key: int) -> int:\n        if key not in self.cache:\n            return -1\n        self.cache.move_to_end(key)\n        return self.cache[key]\n    def put(self, key: int, value: int) -> None:\n        if key in self.cache:\n            self.cache.move_to_end(key)\n        self.cache[key] = value\n        if len(self.cache) > self.capacity:\n            self.cache.popitem(last=False)`,
+      javascript: `function solution(commands) {\n  // Your code here\n}`,
+      typescript: `function solution(commands: string): number {\n  // Your code here\n}`,
+      python: `def solution(commands):\n    # Your code here\n    pass`,
     },
     testCases: [
       {
@@ -222,7 +222,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [outputFormat, setOutputFormat] = useState('Result value');
   const [sampleInput, setSampleInput] = useState('[1, 2, 3]');
   const [sampleOutput, setSampleOutput] = useState('[1, 2, 3]');
-  const [starterJs, setStarterJs] = useState('function solution(input) {\n  // Write solution\n  return input;\n}');
+  const [starterJs, setStarterJs] = useState('function solution(input) {\n  // Write solution\n}');
 
   const [loading, setLoading] = useState(false);
 
@@ -263,7 +263,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         starterCode: {
           javascript: starterJs,
           typescript: starterJs,
-          python: `def solution(input):\n    # Write solution\n    return input`,
+          python: `def solution(input):\n    # Write solution\n    pass`,
         },
         testCases: [
           {

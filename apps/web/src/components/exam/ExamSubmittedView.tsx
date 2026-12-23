@@ -2,19 +2,17 @@
 
 import React, { useEffect } from 'react';
 import { CheckCircle2, ShieldCheck, ArrowRight, VideoOff, ShieldAlert } from 'lucide-react';
-import { CandidateReport, ExamSession } from '@platform/shared';
+import { ExamSession } from '@platform/shared';
 import { stopAllProctoringStreams } from '../../lib/proctoringEngine';
 
 interface ExamSubmittedViewProps {
   session: ExamSession;
-  report?: CandidateReport;
-  onViewReportAsHr: (candidateId: string) => void;
+  onViewReportAsHr?: (candidateId: string) => void;
   onReturnToPortal: () => void;
 }
 
 export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
   session,
-  report,
   onViewReportAsHr,
   onReturnToPortal,
 }) => {
@@ -23,9 +21,9 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
     stopAllProctoringStreams();
   }, []);
 
-  const totalViolations = session.proctoringSession?.events?.length || 0;
-  const isAutoTerminated = totalViolations >= 5;
-  const trustScore = session.proctoringSession?.trustScore ?? 100;
+  const { strikes, endedByStrikes: isAutoTerminated } = session.proctoringSession;
+  const grading = session.state === 'EVALUATING';
+  const { trustScore } = session.proctoringSession;
 
   return (
     <div
@@ -109,9 +107,9 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
           <div>
             <div style={{ fontSize: 11, color: '#64748b', textTransform: 'uppercase' }}>Technical Score</div>
             <div style={{ fontSize: 20, fontWeight: 700, color: '#34d399', marginTop: 2 }}>
-              {session.totalScore ?? 0} / {session.maxScore ?? 100}
+              {grading ? 'Pending' : `${session.totalScore ?? 0} / ${session.maxScore ?? 100}`}
             </div>
-            <div style={{ fontSize: 11, color: '#64748b' }}>Test cases evaluation</div>
+            <div style={{ fontSize: 11, color: '#64748b' }}>{grading ? 'Your code is still being graded' : 'Test cases evaluation'}</div>
           </div>
 
           <div>
@@ -129,17 +127,17 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
                 gap: 5,
               }}
             >
-              {isAutoTerminated ? `${totalViolations} Strikes` : `${trustScore}%`}
+              {isAutoTerminated ? `${strikes} Strikes` : `${trustScore}%`}
             </div>
             <div style={{ fontSize: 11, color: '#64748b' }}>
-              {isAutoTerminated ? '5-Strike Rule Triggered' : 'Camera & audio verified'}
+              {isAutoTerminated ? '5-Strike Rule Triggered' : 'Based on proctoring signals'}
             </div>
           </div>
         </div>
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button
+          {onViewReportAsHr && <button
             onClick={() => onViewReportAsHr(session.candidateId)}
             style={{
               display: 'flex',
@@ -157,7 +155,7 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
             }}
           >
             Inspect Candidate Report in HR Portal <ArrowRight size={14} />
-          </button>
+          </button>}
 
           <button
             onClick={onReturnToPortal}

@@ -42,6 +42,9 @@ export type ProctoringEventType =
 
 export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 
+/** This many strikes end the exam. */
+export const MAX_STRIKES = 5;
+
 export interface Company {
   id: string;
   name: string;
@@ -195,7 +198,15 @@ export interface Submission {
   executionMs: number;
   memoryMb: number;
   testCaseResults: TestCaseResult[];
+  autoSubmitted?: boolean; // Saved code that was graded when the exam ended
   createdAt: string;
+}
+
+/** Code as last typed, kept so that it survives a reload and can be graded when the exam ends. */
+export interface Draft {
+  language: string;
+  sourceCode: string;
+  savedAt: string;
 }
 
 export interface ProctoringEvent {
@@ -206,6 +217,20 @@ export interface ProctoringEvent {
   evidenceUrl?: string;
   metadata?: Record<string, unknown>;
   occurredAt: string;
+}
+
+export type MonitoringGapReason =
+  | 'NO_SIGNAL'
+  | 'CAMERA_OFF'
+  | 'MICROPHONE_OFF'
+  | 'FACE_CHECK_OFF'
+  | 'AWAY_FROM_EXAM';
+
+/** How much of the exam the browser was actually being monitored. */
+export interface Monitoring {
+  monitoredSeconds: number;
+  coveragePercent?: number; // Set when the exam ends
+  gaps: { from: string; to: string; reason: MonitoringGapReason }[];
 }
 
 export interface ProctoringSession {
@@ -222,7 +247,12 @@ export interface ProctoringSession {
     windowBlurs: number;
     fullscreenExits: number;
     copyPastes: number;
+    cameraInterruptions: number;
+    devtoolsAttempts: number;
   };
+  strikes: number;
+  endedByStrikes?: boolean;
+  monitoring: Monitoring;
   events: ProctoringEvent[];
 }
 
@@ -246,7 +276,9 @@ export interface ExamSession {
   startedAt?: string;
   expiresAt?: string;
   submittedAt?: string;
+  serverTime?: string; // Set on responses, so the browser can correct for its own clock
   submissions: Record<string, Submission>; // questionId -> Submission
+  drafts?: Record<string, Draft>; // questionId -> Draft
   proctoringSession: ProctoringSession;
   totalScore?: number;
   maxScore?: number;
