@@ -17,6 +17,7 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
+import { inWords } from '../../lib/words';
 import { Candidate, Assessment, Job } from '@platform/shared';
 import { ImportCandidatesModal, ImportResult, NewCandidate } from './ImportCandidatesModal';
 
@@ -45,7 +46,7 @@ const secondaryButton: React.CSSProperties = {
   border: '1px solid var(--border-color)',
   color: 'var(--text-secondary)',
   fontWeight: 600,
-  fontSize: 13,
+  fontSize: 15,
   cursor: 'pointer',
 };
 
@@ -154,9 +155,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
       {/* Top Controls */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 800 }}>Candidate Pipeline & Exam Invitations</h1>
-          <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
-            Track applicant lifecycle, issue tamper-proof secret exam codes, and inspect results.
+          <h1 style={{ fontSize: 34, fontWeight: 700 }}>Candidates</h1>
+          <p style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
+            Send exam codes, follow who is taking a test, and open results.
           </p>
         </div>
 
@@ -176,7 +177,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               color: 'var(--on-accent)',
               border: 'none',
               fontWeight: 600,
-              fontSize: 13,
+              fontSize: 15,
               cursor: 'pointer',
               boxShadow: 'var(--card-shadow)',
             }}
@@ -202,7 +203,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           <Search size={18} color="var(--text-muted)" />
           <input
             type="text"
-            placeholder="Search by name, email, role, or secret code..."
+            placeholder="Search by name, email, job or exam code"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{
@@ -210,7 +211,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               background: 'transparent',
               border: 'none',
               color: 'var(--text-primary)',
-              fontSize: 14,
+              fontSize: 15,
               outline: 'none',
             }}
           />
@@ -218,7 +219,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Filter size={15} color="var(--text-muted)" />
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Status:</span>
+          <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Status:</span>
           {['ALL', 'INVITED', 'IN_PROGRESS', 'COMPLETED', 'ELIGIBLE'].map((st) => (
             <button
               key={st}
@@ -226,7 +227,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               style={{
                 padding: '5px 10px',
                 borderRadius: 6,
-                fontSize: 12,
+                fontSize: 14,
                 fontWeight: 600,
                 border: 'none',
                 cursor: 'pointer',
@@ -234,7 +235,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 color: statusFilter === st ? 'var(--on-accent)' : 'var(--text-secondary)',
               }}
             >
-              {st}
+              {inWords(st)}
             </button>
           ))}
         </div>
@@ -243,7 +244,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
       {/* Inviting many at once */}
       {invitable.length > 0 && (
         <div className="glass-panel" style={{ padding: '12px 20px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+          <span style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
             {chosen.length ? `${chosen.length} of ${invitable.length} ticked` : `${invitable.length} not invited yet`}
           </span>
           {invitable.length > FIRST_BATCH && (
@@ -268,17 +269,15 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
       )}
 
       {/* Candidate Table */}
-      <div className="glass-panel" style={{ overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+      <div className="glass-panel" style={{ overflowX: 'auto' }}>
+        <table className="list" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr
               style={{
                 borderBottom: '1px solid var(--border-color)',
                 background: 'var(--surface-subtle)',
-                fontSize: 12,
+                fontSize: 14,
                 color: 'var(--text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
               }}
             >
               <th style={{ padding: '14px 0 14px 20px', width: 36 }}>
@@ -291,11 +290,11 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 />
               </th>
               <th style={{ padding: '14px 20px' }}>Candidate</th>
-              <th style={{ padding: '14px 16px' }}>Target Role</th>
-              <th style={{ padding: '14px 16px' }}>Lifecycle Status</th>
-              <th style={{ padding: '14px 16px' }}>Secret Exam Code</th>
-              <th style={{ padding: '14px 16px' }}>Exam Result</th>
-              <th style={{ padding: '14px 16px' }}>AI Proctoring</th>
+              <th style={{ padding: '14px 16px' }}>Job</th>
+              <th style={{ padding: '14px 16px' }}>Stage</th>
+              <th style={{ padding: '14px 16px' }}>Exam code</th>
+              <th style={{ padding: '14px 16px' }}>Score</th>
+              <th style={{ padding: '14px 16px' }}>Trust</th>
               <th style={{ padding: '14px 20px', textAlign: 'right' }}>Actions</th>
             </tr>
           </thead>
@@ -313,7 +312,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   key={cand.id}
                   style={{
                     borderBottom: '1px solid var(--border-color)',
-                    fontSize: 13,
+                    fontSize: 15,
                     transition: 'background 0.15s',
                   }}
                 >
@@ -336,13 +335,13 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           width: 36,
                           height: 36,
                           borderRadius: '50%',
-                          background: 'linear-gradient(135deg, #4f46e5, #0369a1)',
+                          background: 'var(--bg-active)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: 700,
-                          fontSize: 13,
-                          color: '#fff',
+                          fontSize: 15,
+                          color: 'var(--text-primary)',
                         }}
                       >
                         {cand.name
@@ -352,7 +351,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                       </div>
                       <div>
                         <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{cand.name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{cand.email}</div>
+                        <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>{cand.email}</div>
                       </div>
                     </div>
                   </td>
@@ -368,9 +367,8 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                       style={{
                         padding: '4px 10px',
                         borderRadius: 20,
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: 700,
-                        textTransform: 'uppercase',
                         background:
                           cand.status === 'COMPLETED'
                             ? 'var(--tint-success)'
@@ -398,7 +396,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         }`,
                       }}
                     >
-                      {cand.status}
+                      {inWords(cand.status)}
                     </span>
                   </td>
 
@@ -413,7 +411,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                             border: '1px solid var(--border-color)',
                             borderRadius: 6,
                             color: 'var(--text-indigo)',
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: 700,
                           }}
                         >
@@ -433,7 +431,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Not assigned</span>
+                      <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Not assigned</span>
                     )}
                   </td>
 
@@ -441,18 +439,17 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   <td style={{ padding: '16px 16px' }}>
                     {isCompleted ? (
                       <div>
-                        <div style={{ fontWeight: 700, color: 'var(--text-success)', fontSize: 14 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--text-success)', fontSize: 15 }}>
                           {assignment?.totalScore ?? 0} points
                         </div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>See report</div>
                       </div>
                     ) : isInProgress ? (
-                      <div style={{ color: 'var(--text-info)', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <div style={{ color: 'var(--text-info)', fontSize: 14, display: 'flex', alignItems: 'center', gap: 4 }}>
                         <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--text-info)' }} />
-                        Testing in progress
+                        Taking the exam
                       </div>
                     ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>—</span>
                     )}
                   </td>
 
@@ -466,7 +463,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           gap: 6,
                           padding: '3px 8px',
                           borderRadius: 6,
-                          fontSize: 11,
+                          fontSize: 13,
                           fontWeight: 700,
                           background: isHighRisk ? 'var(--tint-danger)' : 'var(--tint-success)',
                           color: isHighRisk ? 'var(--text-danger)' : 'var(--text-success)',
@@ -474,10 +471,10 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         }}
                       >
                         {isHighRisk ? <AlertTriangle size={12} /> : <ShieldCheck size={12} />}
-                        {trustScore}% Trust
+                        {trustScore}%
                       </div>
                     ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>—</span>
                     )}
                   </td>
 
@@ -493,7 +490,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                             background: 'var(--tint-indigo)',
                             border: '1px solid var(--line-indigo)',
                             color: 'var(--text-indigo)',
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: 600,
                             cursor: 'pointer',
                             display: 'flex',
@@ -513,7 +510,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                             background: 'var(--accent-fill)',
                             border: 'none',
                             color: 'var(--on-accent)',
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: 600,
                             cursor: 'pointer',
                             display: 'flex',
@@ -522,7 +519,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           }}
                         >
                           <Play size={12} />
-                          Open Exam
+                          Open exam
                         </button>
                       ) : (
                         <button
@@ -533,7 +530,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                             background: 'var(--tint-indigo)',
                             border: '1px solid var(--line-indigo)',
                             color: 'var(--text-indigo)',
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: 600,
                             cursor: 'pointer',
                             display: 'flex',
@@ -542,7 +539,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           }}
                         >
                           <Send size={12} />
-                          Assign Code
+                          Send code
                         </button>
                       )}
                     </div>
@@ -570,14 +567,14 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           }}
         >
           <div className="glass-panel" style={{ width: '100%', maxWidth: 480, padding: 28, background: 'var(--bg-card)' }}>
-            <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Add Candidate to Pipeline</h2>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
-              Add applicant details to trigger eligibility screening and coding assessment.
+            <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Add a candidate</h2>
+            <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 20 }}>
+              You can send them an exam code after this.
             </p>
 
             <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Full Name</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Full Name</label>
                 <input
                   type="text"
                   required
@@ -591,13 +588,13 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Email Address</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Email Address</label>
                 <input
                   type="email"
                   required
@@ -611,13 +608,13 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Phone (Optional)</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Phone (Optional)</label>
                 <input
                   type="text"
                   placeholder="+1 (555) 000-0000"
@@ -630,13 +627,13 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Target Job Role</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Job</label>
                 <select
                   value={jobId}
                   onChange={(e) => setJobId(e.target.value)}
@@ -647,7 +644,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                   }}
                 >
                   {jobs.map((j) => (
@@ -669,7 +666,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-secondary)',
                     fontWeight: 600,
-                    fontSize: 13,
+                    fontSize: 15,
                     cursor: 'pointer',
                   }}
                 >
@@ -685,7 +682,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     border: 'none',
                     color: 'var(--on-accent)',
                     fontWeight: 600,
-                    fontSize: 13,
+                    fontSize: 15,
                     cursor: 'pointer',
                   }}
                 >
@@ -718,14 +715,14 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
         >
           <div className="glass-panel" style={{ width: '100%', maxWidth: 500, padding: 28, background: 'var(--bg-card)' }}>
             <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Assign Assessment & Generate Secret Code</h2>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
+            <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Invite <strong>{inviting.length === 1 ? inviting[0].name : `${inviting.length} candidates`}</strong>. Each person gets
               their own secret code, which works for 7 days.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Choose Assessment</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Choose Assessment</label>
                 <select
                   value={selectedAssessmentId}
                   onChange={(e) => setChosenAssessmentId(e.target.value)}
@@ -736,7 +733,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
-                    fontSize: 13,
+                    fontSize: 15,
                   }}
                 >
                   {assessments.map((a) => (
@@ -748,23 +745,23 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               </div>
 
               <div style={{ padding: 14, background: 'var(--tint-indigo)', borderRadius: 8, border: '1px solid var(--line-indigo)' }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-indigo)', marginBottom: 4 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-indigo)', marginBottom: 4 }}>
                   ✉️ Automated Dispatch Notification
                 </div>
-                <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                   {inviting.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The audit log shows whether it was sent. You can also copy the code from the candidate list.
                 </p>
                 {inviting.length > FREE_EMAILS_PER_DAY && (
-                  <p role="alert" style={{ fontSize: 12, color: 'var(--text-warning)', marginTop: 8 }}>
+                  <p role="alert" style={{ fontSize: 14, color: 'var(--text-warning)', marginTop: 8 }}>
                     Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days.
                   </p>
                 )}
               </div>
 
               {!assessments.length && (
-                <p role="alert" style={{ fontSize: 13, color: 'var(--text-danger)' }}>Create an assessment first.</p>
+                <p role="alert" style={{ fontSize: 15, color: 'var(--text-danger)' }}>Create an assessment first.</p>
               )}
-              {inviteError && <p role="alert" style={{ fontSize: 13, color: 'var(--text-danger)' }}>{inviteError}</p>}
+              {inviteError && <p role="alert" style={{ fontSize: 15, color: 'var(--text-danger)' }}>{inviteError}</p>}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
                 <button
@@ -777,7 +774,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-secondary)',
                     fontWeight: 600,
-                    fontSize: 13,
+                    fontSize: 15,
                     cursor: 'pointer',
                   }}
                 >
@@ -793,7 +790,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     border: 'none',
                     color: 'var(--on-accent)',
                     fontWeight: 600,
-                    fontSize: 13,
+                    fontSize: 15,
                     cursor: 'pointer',
                   }}
                 >

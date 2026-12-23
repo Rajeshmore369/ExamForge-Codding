@@ -9,6 +9,7 @@ import { JobsView } from '../components/hr/JobsView';
 import { CandidatesView } from '../components/hr/CandidatesView';
 import { AssessmentsView } from '../components/hr/AssessmentsView';
 import { CandidateReportView } from '../components/hr/CandidateReportView';
+import { FinishedExams, hasFinished } from '../components/hr/FinishedExams';
 import { AuditLogsView } from '../components/hr/AuditLogsView';
 import { ExamAuthView } from '../components/exam/ExamAuthView';
 import { ExamPreCheckView } from '../components/exam/ExamPreCheckView';
@@ -261,11 +262,11 @@ export default function Home() {
           <div style={{ maxWidth: 1440, margin: '0 auto' }}>
             {hrTab === 'dashboard' && (
               <DashboardView
+                companyName={staff?.company.name ?? ''}
                 stats={stats}
                 candidates={candidates}
                 onSelectCandidateReport={handleSelectCandidateReport}
-                onNavigateTab={(tab) => setHrTab(tab)}
-                onLaunchExamCode={handleLaunchExamCode}
+                onNavigateTab={setHrTab}
               />
             )}
 
@@ -346,41 +347,16 @@ export default function Home() {
                     }}
                   />
                 ) : (
-                  <div className="glass-panel" style={{ padding: 40, textAlign: 'center' }}>
-                    <p style={{ color: 'var(--text-secondary)' }}>
-                      Select a completed candidate from the pipeline or dashboard to inspect their full AI proctoring report.
-                    </p>
-                    <button
-                      onClick={() => handleSelectCandidateReport('cand_3')}
-                      style={{
-                        marginTop: 16,
-                        padding: '10px 20px',
-                        borderRadius: 8,
-                        background: 'var(--accent-fill)',
-                        color: 'var(--on-accent)',
-                        border: 'none',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      View Liam Davis Sample Report (Clean)
-                    </button>
-                    <button
-                      onClick={() => handleSelectCandidateReport('cand_4')}
-                      style={{
-                        marginTop: 16,
-                        marginLeft: 12,
-                        padding: '10px 20px',
-                        borderRadius: 8,
-                        background: 'var(--tint-danger)',
-                        color: 'var(--text-danger)',
-                        border: '1px solid var(--line-danger)',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      View Elena Rostova Sample Report (Flagged)
-                    </button>
+                  <div className="page">
+                    <header className="page-head">
+                      <div>
+                        <h1>Reports</h1>
+                        <p>Everyone who has finished an exam. Open a report to see the answers and what the camera noticed.</p>
+                      </div>
+                    </header>
+                    <section className="sheet">
+                      <FinishedExams candidates={candidates.filter(hasFinished)} onOpen={handleSelectCandidateReport} />
+                    </section>
                   </div>
                 )}
               </div>

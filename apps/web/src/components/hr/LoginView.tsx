@@ -15,7 +15,7 @@ const inputStyle: React.CSSProperties = {
   background: 'var(--bg-input)',
   border: '1px solid var(--border-color)',
   color: 'var(--text-primary)',
-  fontSize: 14,
+  fontSize: 15,
 };
 
 export const LoginView: React.FC<LoginViewProps> = ({ onSignedIn }) => {
@@ -29,7 +29,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSignedIn }) => {
     label: string,
     input: React.InputHTMLAttributes<HTMLInputElement> = {},
   ) => (
-    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+    <label style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)' }}>
       <span style={{ display: 'block', marginBottom: 6 }}>{label}</span>
       <input
         required
@@ -84,7 +84,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSignedIn }) => {
           )}
 
           {error && (
-            <div role="alert" style={{ color: 'var(--accent-danger)', fontSize: 13 }}>
+            <div role="alert" style={{ color: 'var(--accent-danger)', fontSize: 15 }}>
               {error}
             </div>
           )}
@@ -98,7 +98,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSignedIn }) => {
               border: 'none',
               background: 'var(--accent-fill)',
               color: 'var(--on-accent)',
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: 600,
               cursor: 'pointer',
             }}
@@ -119,7 +119,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSignedIn }) => {
             border: 'none',
             background: 'none',
             color: 'var(--accent-primary)',
-            fontSize: 13,
+            fontSize: 15,
             cursor: 'pointer',
           }}
         >

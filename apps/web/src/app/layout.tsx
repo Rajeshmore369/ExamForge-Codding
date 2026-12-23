@@ -3,9 +3,9 @@ import './globals.css';
 import './exam-mobile.css';
 
 export const metadata: Metadata = {
-  title: 'NexusProctor — Recruitment Coding Assessment & AI Proctoring Platform',
+  title: 'ExamForge',
   description:
-    'Multi-tenant enterprise SaaS for technical candidate screening, algorithmic coding assessments, isolated code execution, and AI proctoring audit.',
+    'Online multiple choice and coding exams, watched by camera.',
 };
 
 // The page shrinks when a phone's keyboard opens, so the keyboard does not cover what is being typed.

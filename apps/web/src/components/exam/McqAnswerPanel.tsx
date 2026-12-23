@@ -21,7 +21,7 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
   return (
     <div className="exam-options">
       <fieldset style={{ border: 'none', padding: 0, margin: 0, maxWidth: 720 }}>
-        <legend style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 12 }}>
+        <legend style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 12 }}>
           {multiple ? 'Choose all correct answers. You get the marks only if every one is right.' : 'Choose one answer.'}
         </legend>
         {question.options?.map((option, i) => {
@@ -39,7 +39,7 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
                 background: selected ? 'var(--tint-info)' : 'var(--bg-card)',
                 border: `1px solid ${selected ? 'var(--accent-primary)' : 'var(--border-color)'}`,
                 color: 'var(--text-primary)',
-                fontSize: 14,
+                fontSize: 16,
                 lineHeight: 1.5,
                 cursor: 'pointer',
               }}
@@ -59,12 +59,12 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
           );
         })}
       </fieldset>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6, fontSize: 14, color: 'var(--text-secondary)' }}>
         <span role="status">{unsaved ? 'Saving...' : chosen.length ? 'Answer saved. You can still change it.' : 'Not answered yet'}</span>
         {chosen.length > 0 && (
           <button
             onClick={() => onChoose([])}
-            style={{ padding: '4px 8px', borderRadius: 5, background: 'transparent', border: '1px solid var(--border-strong)', color: 'var(--text-primary)', fontSize: 12, cursor: 'pointer' }}
+            style={{ padding: '4px 8px', borderRadius: 5, background: 'transparent', border: '1px solid var(--border-strong)', color: 'var(--text-primary)', fontSize: 14, cursor: 'pointer' }}
           >
             Clear answer
           </button>

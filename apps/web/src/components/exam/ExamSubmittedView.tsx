@@ -63,12 +63,12 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
           {isAutoTerminated ? <ShieldAlert size={28} color="var(--text-danger)" /> : <CheckCircle2 size={28} color="var(--text-success)" />}
         </div>
 
-        <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
-          {isAutoTerminated ? 'Assessment Auto-Terminated & Submitted' : 'Assessment Successfully Submitted'}
+        <h1 style={{ fontSize: 26, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
+          {isAutoTerminated ? 'Your exam has ended' : 'Your exam is submitted'}
         </h1>
 
-        <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 18, lineHeight: 1.5 }}>
-          Candidate: <strong style={{ color: 'var(--text-primary)' }}>{session.candidateName}</strong>. Your evaluation benchmarks and proctoring telemetry have been transmitted to the HR review board.
+        <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 18, lineHeight: 1.5 }}>
+          Thank you, <strong style={{ color: 'var(--text-primary)' }}>{session.candidateName}</strong>. Your answers have been sent to the hiring team.
         </p>
 
         {/* Hardware Status Pill */}
@@ -82,12 +82,12 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
             background: 'var(--bg-input)',
             border: '1px solid var(--border-color)',
             color: 'var(--text-success)',
-            fontSize: 11,
+            fontSize: 13,
             fontWeight: 500,
             marginBottom: 20,
           }}
         >
-          <VideoOff size={13} /> Camera & Microphone Sensors Turned Off
+          <VideoOff size={13} /> Your camera and microphone are off
         </div>
 
         {/* Results Card */}
@@ -105,20 +105,20 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
           }}
         >
           <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Technical Score</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-success)', marginTop: 2 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Score</div>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--text-success)', marginTop: 2 }}>
               {grading ? 'Pending' : `${session.totalScore ?? 0} / ${session.maxScore ?? 100}`}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{grading ? 'Your answers are still being graded' : 'Multiple choice and coding'}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{grading ? 'Your answers are still being graded' : 'Multiple choice and coding'}</div>
           </div>
 
           <div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              {isAutoTerminated ? 'Integrity Violations' : 'Proctoring Trust'}
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              {isAutoTerminated ? 'Warnings' : 'Trust'}
             </div>
             <div
               style={{
-                fontSize: 20,
+                fontSize: 26,
                 fontWeight: 700,
                 color: isAutoTerminated ? 'var(--text-danger)' : 'var(--text-info)',
                 marginTop: 2,
@@ -127,10 +127,10 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
                 gap: 5,
               }}
             >
-              {isAutoTerminated ? `${strikes} Strikes` : `${trustScore}%`}
+              {isAutoTerminated ? strikes : `${trustScore}%`}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              {isAutoTerminated ? '5-Strike Rule Triggered' : 'Based on proctoring signals'}
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+              {isAutoTerminated ? 'The exam ends after 5' : 'From the camera and browser checks'}
             </div>
           </div>
         </div>
@@ -150,11 +150,11 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
               color: 'var(--on-accent)',
               border: 'none',
               fontWeight: 600,
-              fontSize: 13,
+              fontSize: 15,
               cursor: 'pointer',
             }}
           >
-            Inspect Candidate Report in HR Portal <ArrowRight size={14} />
+            Open the report <ArrowRight size={14} />
           </button>}
 
           <button
@@ -166,11 +166,11 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
               border: '1px solid var(--border-color)',
               color: 'var(--text-secondary)',
               fontWeight: 500,
-              fontSize: 12,
+              fontSize: 14,
               cursor: 'pointer',
             }}
           >
-            Return to Assessment Entry
+            Back to the start
           </button>
         </div>
       </div>

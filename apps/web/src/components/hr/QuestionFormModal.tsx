@@ -11,7 +11,7 @@ interface QuestionFormModalProps {
 }
 
 const MAX_OPTIONS = 10;
-const code: React.CSSProperties = { ...inputStyle, fontFamily: 'JetBrains Mono, monospace', fontSize: 12 };
+const code: React.CSSProperties = { ...inputStyle, fontFamily: 'JetBrains Mono, monospace', fontSize: 14 };
 const STARTERS = {
   javascript: 'function solution(input) {\n  // Your code here\n}',
   typescript: 'function solution(input: any): any {\n  // Your code here\n}',
@@ -78,7 +78,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
                 alignItems: 'center',
                 padding: '10px 12px',
                 cursor: 'pointer',
-                fontSize: 13,
+                fontSize: 15,
                 fontWeight: 700,
                 color: 'var(--text-primary)',
                 borderRadius: 'var(--radius-xs)',
@@ -115,7 +115,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
               style={inputStyle}
             />
           </Field>
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
             To show code, put a line with ``` before it and after it.
           </p>
         </div>
@@ -145,7 +145,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
           <>
             <div>
               <div style={labelStyle}>Options</div>
-              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '2px 0 6px' }}>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '2px 0 6px' }}>
                 Tick every correct option. If you tick more than one, candidates are told to choose all correct answers.
               </p>
               {options.map((option, i) => (
@@ -189,14 +189,14 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
           <>
             <div>
               <div style={labelStyle}>Test cases</div>
-              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '2px 0 6px' }}>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '2px 0 6px' }}>
                 Each input line becomes one argument of solution(). For example, the lines [3, 2, 4] and 6 call solution([3, 2, 4], 6).
                 Candidates see only the test cases that are not hidden. Marks are shared equally between all of them.
               </p>
               {testCases.map((tc, i) => (
                 <div key={i} style={{ padding: 10, marginBottom: 8, border: '1px solid var(--border-color)', borderRadius: 'var(--radius-xs)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>Case {i + 1}</strong>
+                    <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>Case {i + 1}</strong>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
                         <input

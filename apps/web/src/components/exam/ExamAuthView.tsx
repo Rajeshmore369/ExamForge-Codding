@@ -64,11 +64,11 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
           >
             <Lock size={24} color="var(--on-accent)" />
           </div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.02em', marginBottom: 6 }}>
-            Proctored Assessment Entry
+          <h1 style={{ fontSize: 30, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
+            Start your exam
           </h1>
-          <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-            Enter your candidate secret code to begin hardware pre-check and technical assessment.
+          <p style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
+            Type the exam code from your invitation email. Next, we check your camera and microphone.
           </p>
         </div>
 
@@ -80,7 +80,7 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
               background: 'var(--tint-danger)',
               border: '1px solid var(--accent-danger)',
               color: 'var(--text-danger)',
-              fontSize: 13,
+              fontSize: 15,
               marginBottom: 16,
             }}
           >
@@ -90,8 +90,8 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
-              Secret Exam Access Code
+            <label style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+              Exam code
             </label>
             <div style={{ position: 'relative' }}>
               <Key
@@ -116,7 +116,7 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
                   background: 'var(--bg-input)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-primary)',
-                  fontSize: 14,
+                  fontSize: 16,
                   fontWeight: 700,
                   letterSpacing: '0.05em',
                   fontFamily: 'monospace',
@@ -140,23 +140,23 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
               color: 'var(--on-accent)',
               border: 'none',
               fontWeight: 600,
-              fontSize: 14,
+              fontSize: 16,
               cursor: 'pointer',
               transition: 'background 0.15s ease',
             }}
           >
-            {loading ? 'Validating Session...' : 'Authenticate & Begin Pre-Check'}
+            {loading ? 'Checking the code...' : 'Continue'}
             <ArrowRight size={16} />
           </button>
         </form>
 
         {/* Requirements Bullet list */}
-        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: 'var(--text-muted)' }}>
+        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--text-muted)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CheckCircle2 size={13} color="var(--text-success)" /> Working Webcam & Microphone required
+            <CheckCircle2 size={13} color="var(--text-success)" /> You need a working camera and microphone
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CheckCircle2 size={13} color="var(--text-success)" /> Browser AI proctoring active
+            <CheckCircle2 size={13} color="var(--text-success)" /> The exam is watched while you take it
           </div>
         </div>
       </div>
