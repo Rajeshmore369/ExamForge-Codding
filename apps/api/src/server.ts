@@ -24,25 +24,31 @@ import {
   candidateResult,
   candidateSession,
   candidateSubmission,
+  endExam,
   evaluateExclusively,
-  finishExam,
   finishIfExpired,
   issueAssignment,
   isRunning,
-  pendingEvaluation,
+  saveSubmission,
+  scoreAnswer,
   sessionFor,
 } from './exam';
+import {
+  heartbeatSchema,
+  newProctoringSession,
+  proctoringEventSchema,
+  proctoringStatus,
+  recordEvent,
+  recordHeartbeat,
+} from './proctoring';
 import { hashPassword, verifyPassword } from './password';
 import {
   Candidate,
   Job,
   Assessment,
   Question,
-  Submission,
-  ProctoringEvent,
   CandidateStatus,
-  ProctoringEventType,
-  Severity,
+  MAX_STRIKES,
 } from '@platform/shared';
 
 const app = express();
@@ -54,7 +60,7 @@ app.use(
   }),
 );
 app.use(requireTrustedOrigin);
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '2mb' }));
 
 const MINUTE = 60_000;
 const loginByAccount = new AttemptLimiter(10, 15 * MINUTE);
@@ -617,22 +623,6 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
   }
   if (!session) {
     const sessionId = `sess_${randomUUID()}`;
-    const procSession = {
-      id: `proc_${randomUUID()}`,
-      examSessionId: sessionId,
-      trustScore: 100,
-      violationsCount: {
-        tabSwitches: 0,
-        multipleFaces: 0,
-        noFace: 0,
-        audioAnomalies: 0,
-        windowBlurs: 0,
-        fullscreenExits: 0,
-        copyPastes: 0,
-      },
-      events: [],
-    };
-
     session = {
       id: sessionId,
       assignmentId: assignment.id,
@@ -644,7 +634,7 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
       durationMinutes: assessment.durationMinutes,
       state: 'AUTHENTICATING',
       submissions: {},
-      proctoringSession: procSession,
+      proctoringSession: newProctoringSession(sessionId),
       maxScore: assessment.questions.reduce((acc, q) => acc + q.marks, 0),
     };
     db.examSessions.set(session.id, session);
@@ -673,18 +663,26 @@ function requireRunningExam(_req: Request, res: Response, next: NextFunction) {
   res.status(409).json({ error: { code: 'EXAM_NOT_STARTED', message: 'Start the exam first' } });
 }
 
-// Step 2: Pre-check submission (camera, mic, browser)
+// Step 2: Pre-check submission (camera, mic, browser). The exam cannot start without a camera and a microphone.
+const precheckSchema = z.object({
+  camera: z.literal(true, 'Your camera must be on to take this exam'),
+  microphone: z.literal(true, 'Your microphone must be on to take this exam'),
+  browser: z.literal(true, 'This browser cannot run the exam'),
+  latency: z.number().min(0).max(60_000).default(0),
+});
+
 app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Response) => {
-  const { camera, microphone, browser, latency } = req.body;
   const session = examSessionOf(res);
   finishIfExpired(session);
   if (!['AUTHENTICATING', 'READY', 'IN_PROGRESS'].includes(session.state)) return examIsOver(res);
 
+  const input = precheckSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
   session.hardwareChecks = {
-    camera: Boolean(camera),
-    microphone: Boolean(microphone),
-    browser: Boolean(browser),
-    networkLatencyMs: Number(latency) || 32,
+    camera: input.data.camera,
+    microphone: input.data.microphone,
+    browser: input.data.browser,
+    networkLatencyMs: Math.round(input.data.latency),
     verifiedAt: new Date().toISOString(),
   };
   // Coming back to a running exam must not take it out of progress.
@@ -720,6 +718,7 @@ app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response)
 });
 
 const MAX_SOURCE_LENGTH = 100_000;
+const SUBMIT_WAIT_MS = 20_000;
 
 const alreadyRunning = (res: Response) =>
   res.status(429).json({ error: { code: 'ALREADY_RUNNING', message: 'Your previous run has not finished yet' } });
@@ -778,27 +777,11 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunni
 
   // Scored inside the exclusive run, so finishing the exam waits for the score to be saved.
   const outcome = await evaluateExclusively(session, async () => {
-    const evalResult = await CodeSandbox.evaluate(language, sourceCode, question.testCases);
+    const scored = await scoreAnswer(session, question, language, sourceCode);
     // HR may have cancelled this attempt while the code was running.
-    if (session.state !== 'IN_PROGRESS') return 'CANCELLED' as const;
-
-    const passedRatio = evalResult.totalCount > 0 ? evalResult.passedCount / evalResult.totalCount : 0;
-    const submission: Submission = {
-      id: `sub_${randomUUID()}`,
-      sessionId: session.id,
-      questionId,
-      language,
-      sourceCode,
-      status: evalResult.allPassed ? 'ACCEPTED' : 'WRONG_ANSWER',
-      score: Math.round(passedRatio * question.marks),
-      executionMs: evalResult.executionMs,
-      memoryMb: evalResult.memoryMb ?? 0,
-      testCaseResults: evalResult.testCaseResults,
-      createdAt: new Date().toISOString(),
-    };
-    session.submissions[questionId] = submission;
-    session.totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
-    return { submission, evalResult };
+    if (session.state === 'CANCELLED') return 'CANCELLED' as const;
+    saveSubmission(session, scored.submission);
+    return scored;
   });
   if (!outcome) return alreadyRunning(res);
   if (outcome === 'CANCELLED') return examIsOver(res);
@@ -812,84 +795,60 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunni
   });
 });
 
+const draftSchema = z.strictObject({
+  sessionId: z.string().optional(),
+  questionId: z.string(),
+  language: z.string().refine(isSupportedLanguage, 'This language is not supported'),
+  sourceCode: z.string().max(MAX_SOURCE_LENGTH),
+});
+
+// Keeps code as it is typed. It is not scored until the exam ends.
+app.post('/api/v1/exam/:sessionId/draft', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
+  const input = draftSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { questionId, language, sourceCode } = input.data;
+  const session = examSessionOf(res);
+  if (!db.assessments.get(session.assessmentId)?.questions.some((q) => q.id === questionId)) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
+  }
+  const savedAt = new Date().toISOString();
+  session.drafts = { ...session.drafts, [questionId]: { language, sourceCode, savedAt } };
+  res.json({ data: { savedAt } });
+});
+
 // Step 6: Finalize & Submit Complete Exam. Repeating it returns the same finished exam.
+// If grading takes long, the answer is an exam in the EVALUATING state and grading goes on without the candidate.
 app.post('/api/v1/exam/:sessionId/submit', requireExamSession, async (_req: Request, res: Response) => {
   const session = examSessionOf(res);
-  await pendingEvaluation(session);
-  if (session.state === 'IN_PROGRESS') finishExam(session);
-  if (session.state !== 'COMPLETED') {
+  if (!session.startedAt || session.state === 'CANCELLED') {
     return res.status(409).json({ error: { code: 'EXAM_NOT_RUNNING', message: 'This exam is not in progress' } });
   }
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([endExam(session), new Promise((r) => (timer = setTimeout(r, SUBMIT_WAIT_MS)))]);
+  clearTimeout(timer);
   res.json({ data: { session: candidateSession(session) } });
 });
 
 // ----------------------------------------------------
-// AI Proctoring Telemetry with Evidence Snapshots
+// Proctoring signals from the candidate's browser
 // ----------------------------------------------------
 app.post('/api/v1/proctoring/:sessionId/events', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
-  const { type, severity, evidenceBase64, evidenceUrl, metadata } = req.body;
+  const input = proctoringEventSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
   const session = examSessionOf(res);
-
-  const now = new Date().toISOString();
-  const event: ProctoringEvent = {
-    id: `pe_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    proctoringSessionId: session.proctoringSession.id,
-    type: (type as ProctoringEventType) || 'TAB_SWITCH',
-    severity: (severity as Severity) || 'MEDIUM',
-    evidenceUrl: evidenceBase64 || evidenceUrl,
-    metadata,
-    occurredAt: now,
-  };
-
-  session.proctoringSession.events.push(event);
-
-  // Update violation counters & calculate trust score degradation
-  const vc = session.proctoringSession.violationsCount;
-  let penalty = 0;
-
-  switch (event.type) {
-    case 'TAB_SWITCH':
-      vc.tabSwitches++;
-      penalty = 8;
-      break;
-    case 'WINDOW_BLUR':
-      vc.windowBlurs++;
-      penalty = 4;
-      break;
-    case 'FULLSCREEN_EXIT':
-      vc.fullscreenExits++;
-      penalty = 0; // Exiting fullscreen is an access barrier, not a strike or score penalty
-      break;
-    case 'MULTIPLE_FACES':
-      vc.multipleFaces++;
-      penalty = 18;
-      break;
-    case 'NO_FACE':
-      vc.noFace++;
-      penalty = 12;
-      break;
-    case 'VOICE_DETECTED':
-    case 'MULTIPLE_VOICES':
-      vc.audioAnomalies++;
-      penalty = 10;
-      break;
-    case 'COPY_PASTE_ATTEMPT':
-      vc.copyPastes++;
-      penalty = 6;
-      break;
-    default:
-      penalty = 3;
+  if (recordEvent(session, input.data) >= MAX_STRIKES) {
+    session.proctoringSession.endedByStrikes = true;
+    endExam(session).catch((err) => console.error(`Could not finish exam ${session.id}:`, err));
   }
+  res.json({ data: proctoringStatus(session) });
+});
 
-  session.proctoringSession.trustScore = Math.max(10, session.proctoringSession.trustScore - penalty);
-
-  res.json({
-    data: {
-      event,
-      trustScore: session.proctoringSession.trustScore,
-      violationsCount: vc,
-    },
-  });
+app.post('/api/v1/proctoring/:sessionId/heartbeat', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
+  const input = heartbeatSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const session = examSessionOf(res);
+  recordHeartbeat(session, input.data);
+  res.json({ data: proctoringStatus(session) });
 });
 
 app.get('/api/v1/proctoring/:sessionId/timeline', requireStaff, (req: Request, res: Response) => {

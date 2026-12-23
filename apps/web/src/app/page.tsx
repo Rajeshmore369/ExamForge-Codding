@@ -135,7 +135,7 @@ export default function Home() {
       setActiveAssessment(res.assessment);
       setActiveCandidate(res.candidate);
 
-      if (res.session.state === 'COMPLETED') {
+      if (['EVALUATING', 'COMPLETED'].includes(res.session.state)) {
         setExamStep('SUBMITTED');
       } else if (res.session.state === 'IN_PROGRESS') {
         setExamStep('IDE');
@@ -155,7 +155,7 @@ export default function Home() {
     setActiveAssessment(res.assessment);
     setActiveCandidate(res.candidate);
 
-    if (res.session.state === 'COMPLETED') {
+    if (['EVALUATING', 'COMPLETED'].includes(res.session.state)) {
       setExamStep('SUBMITTED');
     } else {
       setExamStep('PRECHECK');
@@ -212,18 +212,6 @@ export default function Home() {
     setActiveSession(res.session);
     setExamStep('SUBMITTED');
     if (signedIn) loadData();
-  };
-
-  const handleEmitProctoringEvent = async (data: {
-    type: ProctoringEventType;
-    severity: Severity;
-    metadata?: Record<string, unknown>;
-  }) => {
-    if (!activeSession) return;
-    await api.emitProctoringEvent({
-      sessionId: activeSession.id,
-      ...data,
-    });
   };
 
   const handleResetData = async () => {
@@ -415,7 +403,6 @@ export default function Home() {
                 onRunCode={handleRunCode}
                 onSubmitQuestion={handleSubmitQuestion}
                 onFinishExam={handleFinishExam}
-                onEmitProctoringEvent={handleEmitProctoringEvent}
               />
             )}
 

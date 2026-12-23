@@ -6,14 +6,19 @@ import type {
   CandidateReport,
   CodeExecutionResponse,
   ExamSession,
+  Question,
   Submission,
   TestCaseResult,
 } from '@platform/shared';
 import { db } from './db';
 import { EmailService } from './email';
+import { closeMonitoring } from './proctoring';
+import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
 
 const INVITATION_DAYS = 7;
 const EXPIRY_CHECK_MS = 5000;
+// How long to keep trying to grade saved code when the runner is down.
+const GRADING_RETRY_MS = 10 * 60_000;
 
 // ---------------- Invitations ----------------
 // No 0/O or 1/I/L, because candidates may type the code by hand.
@@ -76,26 +81,114 @@ const timeIsUp = (session: ExamSession) => Boolean(session.expiresAt) && Date.no
 
 export const isRunning = (session: ExamSession) => session.state === 'IN_PROGRESS' && !timeIsUp(session);
 
-/** Submits the exam if its time has passed, whether or not the candidate's browser is still open. */
+/** Ends the exam if its time has passed, whether or not the candidate's browser is still open. */
 export function finishIfExpired(session: ExamSession) {
-  if (session.state === 'IN_PROGRESS' && timeIsUp(session) && !evaluations.has(session.id)) finishExam(session);
+  if (session.state === 'IN_PROGRESS' && timeIsUp(session)) endInBackground(session);
 }
+
+const endInBackground = (session: ExamSession) =>
+  void endExam(session).catch((err) => console.error(`Could not finish exam ${session.id}:`, err));
 
 setInterval(() => {
   for (const session of db.examSessions.values()) {
-    try {
-      finishIfExpired(session);
-    } catch (err) {
-      console.error(`Could not finish expired exam ${session.id}:`, err);
-    }
+    finishIfExpired(session);
+    if (session.state === 'EVALUATING') endInBackground(session);
   }
 }, EXPIRY_CHECK_MS).unref();
 
-export function finishExam(session: ExamSession) {
-  const endedAt = new Date(Math.min(Date.now(), Date.parse(session.expiresAt!))).toISOString();
+// ---------------- Scoring ----------------
+export async function scoreAnswer(
+  session: ExamSession,
+  question: Question,
+  language: Parameters<typeof CodeSandbox.evaluate>[0],
+  sourceCode: string,
+): Promise<{ submission: Submission; evalResult: CodeExecutionResponse }> {
+  const evalResult = await CodeSandbox.evaluate(language, sourceCode, question.testCases);
+  const passedRatio = evalResult.totalCount > 0 ? evalResult.passedCount / evalResult.totalCount : 0;
+  return {
+    evalResult,
+    submission: {
+      id: `sub_${randomUUID()}`,
+      sessionId: session.id,
+      questionId: question.id,
+      language,
+      sourceCode,
+      status: evalResult.allPassed ? 'ACCEPTED' : 'WRONG_ANSWER',
+      score: Math.round(passedRatio * question.marks),
+      executionMs: evalResult.executionMs,
+      memoryMb: evalResult.memoryMb ?? 0,
+      testCaseResults: evalResult.testCaseResults,
+      createdAt: new Date().toISOString(),
+    },
+  };
+}
+
+export function saveSubmission(session: ExamSession, submission: Submission) {
+  session.submissions[submission.questionId] = submission;
+  session.totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
+}
+
+// ---------------- Ending an exam ----------------
+const ending = new Map<string, Promise<void>>();
+
+/**
+ * Ends the exam. Nothing can be changed from this moment. Saved code that was never submitted is graded
+ * before the report is made. Calling it again waits for, or retries, the same ending.
+ */
+export function endExam(session: ExamSession): Promise<void> {
+  const underWay = ending.get(session.id);
+  if (underWay) return underWay;
+  if (session.state === 'IN_PROGRESS') {
+    session.submittedAt = new Date(Math.min(Date.now(), Date.parse(session.expiresAt!))).toISOString();
+    session.state = 'EVALUATING';
+  }
+  if (session.state !== 'EVALUATING') return Promise.resolve();
+  const work = gradeDraftsAndFinish(session).finally(() => ending.delete(session.id));
+  ending.set(session.id, work);
+  return work;
+}
+
+/** Saved code worth grading: changed from the blank starter and not already submitted. */
+function ungradedDrafts(session: ExamSession): Question[] {
+  return db.assessments.get(session.assessmentId)!.questions.filter((question) => {
+    const draft = session.drafts?.[question.id];
+    if (!draft?.sourceCode.trim()) return false;
+    const starter = question.starterCode?.[draft.language as keyof typeof question.starterCode];
+    const submitted = session.submissions[question.id];
+    return (
+      draft.sourceCode.trim() !== starter?.trim() &&
+      !(submitted?.language === draft.language && submitted.sourceCode === draft.sourceCode)
+    );
+  });
+}
+
+async function gradeDraftsAndFinish(session: ExamSession) {
+  await pendingEvaluation(session);
+  for (const question of ungradedDrafts(session)) {
+    const { language, sourceCode } = session.drafts![question.id];
+    if (!isSupportedLanguage(language)) continue;
+    try {
+      const { submission } = await scoreAnswer(session, question, language, sourceCode);
+      const earlier = session.submissions[question.id];
+      // Unfinished edits must not cost the candidate an answer that already scored better.
+      if (!earlier || submission.score > earlier.score) saveSubmission(session, { ...submission, autoSubmitted: true });
+      delete session.drafts![question.id];
+    } catch (err) {
+      if (!(err instanceof RunnerUnavailableError)) throw err;
+      // The regular check tries again. After the limit, the report says what was not graded.
+      if (Date.now() < Date.parse(session.submittedAt!) + GRADING_RETRY_MS) return;
+      break;
+    }
+  }
+  // HR may have cancelled this attempt in the meantime.
+  if (session.state === 'EVALUATING') finishExam(session);
+}
+
+function finishExam(session: ExamSession) {
+  const endedAt = session.submittedAt!;
+  const ungraded = ungradedDrafts(session).length;
   session.state = 'COMPLETED';
-  session.submittedAt = endedAt;
-  session.proctoringSession.endedAt = endedAt;
+  closeMonitoring(session);
 
   const assessment = db.assessments.get(session.assessmentId)!;
   const candidate = db.candidates.get(session.candidateId)!;
@@ -112,7 +205,14 @@ export function finishExam(session: ExamSession) {
   const finalScore = session.totalScore ?? 0;
   const percentage = maxScore ? Math.round((finalScore / maxScore) * 100) : 0;
   const passed = percentage >= assessment.passingScore;
-  const integrityRisk = trustScore >= 80 ? 'LOW' : trustScore >= 60 ? 'MEDIUM' : 'HIGH';
+  // A clean record means little if the candidate was not being monitored.
+  const coverage = session.proctoringSession.monitoring.coveragePercent!;
+  const integrityRisk =
+    trustScore < 60 || coverage < 50 || session.proctoringSession.endedByStrikes
+      ? 'HIGH'
+      : trustScore < 80 || coverage < 90
+        ? 'MEDIUM'
+        : 'LOW';
 
   const report: CandidateReport = {
     candidate,
@@ -133,9 +233,11 @@ export function finishExam(session: ExamSession) {
     },
     decision: {
       status: passed && integrityRisk !== 'HIGH' ? 'SHORTLISTED' : 'PENDING',
-      notes: passed
-        ? 'Automated benchmark passed. Ready for HR manager interview schedule.'
-        : 'Scored below passing threshold.',
+      notes: ungraded
+        ? `The code runner was unavailable, so the last saved code for ${ungraded} question(s) was not graded. The score may be too low.`
+        : passed
+          ? 'Automated benchmark passed. Ready for HR manager interview schedule.'
+          : 'Scored below passing threshold.',
       updatedBy: 'System Auto-Evaluator',
       updatedAt: endedAt,
     },

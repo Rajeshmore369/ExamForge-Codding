@@ -346,9 +346,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     {isCompleted ? (
                       <div>
                         <div style={{ fontWeight: 700, color: '#34d399', fontSize: 14 }}>
-                          {assignment?.totalScore ?? 85} / 100
+                          {assignment?.totalScore ?? 0} points
                         </div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Passed</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>See report</div>
                       </div>
                     ) : isInProgress ? (
                       <div style={{ color: '#38bdf8', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>

@@ -112,7 +112,7 @@ test('exam and proctoring routes refuse requests without the exam cookie', async
 test('a candidate can take their own exam but not touch another one or HR data', async () => {
   const auth = await call('POST', '/exam/authenticate', { secretCode: 'CODE-AC88' });
   const sessionId = auth.body.data.session.id;
-  assert.equal((await call('POST', '/exam/precheck', { sessionId, camera: true }, auth.cookie)).status, 200);
+  assert.equal((await call('POST', '/exam/precheck', { sessionId, camera: true, microphone: true, browser: true }, auth.cookie)).status, 200);
   assert.equal((await call('POST', '/exam/start', { sessionId }, auth.cookie)).status, 200);
   assert.equal((await call('POST', `/proctoring/${sessionId}/events`, { type: 'TAB_SWITCH' }, auth.cookie)).body.data.trustScore, 92);
   assert.equal((await call('POST', '/exam/sess_cand_4/submit', {}, auth.cookie)).status, 403);

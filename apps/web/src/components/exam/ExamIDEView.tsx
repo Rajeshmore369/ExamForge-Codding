@@ -5,12 +5,9 @@ import {
   Play,
   Send,
   Clock,
-  ShieldCheck,
   AlertTriangle,
   CheckCircle2,
   XCircle,
-  Camera,
-  Mic,
   RotateCcw,
   Maximize2,
   Lock,
@@ -20,18 +17,11 @@ import {
 import {
   ExamSession,
   Assessment,
-  Question,
   CodeExecutionResponse,
-  ProctoringEventType,
-  Severity,
+  MAX_STRIKES,
 } from '@platform/shared';
-import {
-  ClientProctoringEngine,
-  ProctoringTelemetry,
-  stopAllProctoringStreams,
-} from '../../lib/proctoringEngine';
-
-const MAX_WARNING_STRIKES = 5;
+import { ExamLanguage, useDrafts } from './useDrafts';
+import { useProctoring } from './useProctoring';
 
 interface ExamIDEViewProps {
   session: ExamSession;
@@ -48,12 +38,6 @@ interface ExamIDEViewProps {
     sourceCode: string;
   }) => Promise<{ score: number; evalResult: CodeExecutionResponse }>;
   onFinishExam: () => Promise<void>;
-  onEmitProctoringEvent: (data: {
-    type: ProctoringEventType;
-    severity: Severity;
-    evidenceBase64?: string;
-    metadata?: Record<string, unknown>;
-  }) => Promise<void>;
 }
 
 export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
@@ -62,13 +46,10 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   onRunCode,
   onSubmitQuestion,
   onFinishExam,
-  onEmitProctoringEvent,
 }) => {
   const [currentQIndex, setCurrentQIndex] = useState(0);
   const currentQuestion = assessment.questions[currentQIndex] || assessment.questions[0];
 
-  const [language, setLanguage] = useState<'javascript' | 'typescript' | 'python'>('javascript');
-  const [codeMap, setCodeMap] = useState<Record<string, string>>({});
   const [bottomTab, setBottomTab] = useState<'testcases' | 'output'>('testcases');
   const [customInput, setCustomInput] = useState('');
   const [selectedTestCaseIndex, setSelectedTestCaseIndex] = useState(0);
@@ -78,27 +59,12 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const [submittingQuestion, setSubmittingQuestion] = useState(false);
   const [runResult, setRunResult] = useState<CodeExecutionResponse | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
-  const [questionScores, setQuestionScores] = useState<Record<string, number>>({});
+  const [questionScores, setQuestionScores] = useState<Record<string, number>>(() =>
+    Object.fromEntries(Object.values(session.submissions).map((s) => [s.questionId, s.score])),
+  );
 
-  // Proctoring & 5-Strike State
-  const [trustScore, setTrustScore] = useState(session.proctoringSession?.trustScore ?? 100);
-  const [strikeCount, setStrikeCount] = useState(0);
-  const [isAutoTerminating, setIsAutoTerminating] = useState(false);
   const [autoSubmitCountdown, setAutoSubmitCountdown] = useState(3);
-  const [warningModalMessage, setWarningModalMessage] = useState<string | null>(null);
   const [isFullscreenMode, setIsFullscreenMode] = useState(false);
-
-  // Live Telemetry from Client Engine
-  const [telemetry, setTelemetry] = useState<ProctoringTelemetry>({
-    faceDetected: true,
-    faceCount: 1,
-    gazeDirection: 'CENTER',
-    cameraCovered: false,
-    audioDecibels: 20,
-    voiceDetected: false,
-    isFullscreen: false,
-    activeViolations: [],
-  });
 
   // Remaining Timer (in seconds)
   // The server sets the deadline. Its clock is used too, so a wrong clock on this device does not matter.
@@ -110,79 +76,43 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const engineRef = useRef<ClientProctoringEngine | null>(null);
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Complete hardware & stream release helper
-  const cleanupHardwareAndStreams = useCallback(() => {
-    if (engineRef.current) {
-      engineRef.current.destroy();
-      engineRef.current = null;
+  // Code comes back after a reload: the last saved draft, or else the last submitted answer.
+  const drafts = useDrafts(session.id, assessment.questions, { ...session.submissions, ...session.drafts });
+  const language = drafts.languageOf(currentQuestion.id);
+  const currentCode = drafts.codeOf(currentQuestion);
+
+  const [finishing, setFinishing] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
+  const finishStarted = useRef(false);
+  const { save: saveDrafts } = drafts;
+
+  const proctoring = useProctoring({
+    sessionId: session.id,
+    initial: session.proctoringSession,
+    videoRef,
+    editorRef,
+    beforeReport: saveDrafts,
+    onOver: () => void finish(),
+  });
+  const { strikes, trustScore, telemetry, endedByStrikes, stop: stopProctoring } = proctoring;
+  const faceProblem = telemetry && (telemetry.cameraCovered || (telemetry.faceCheck === 'ON' && telemetry.faceCount !== 1));
+
+  const finish = useCallback(async () => {
+    if (finishStarted.current) return;
+    finishStarted.current = true;
+    setFinishing(true);
+    setFinishError(null);
+    stopProctoring();
+    try {
+      await saveDrafts();
+      await onFinishExam();
+    } catch (err: unknown) {
+      finishStarted.current = false;
+      setFinishError(err instanceof Error ? err.message : 'The exam could not be submitted.');
     }
-    stopAllProctoringStreams();
-  }, []);
-
-  // Initialize starter codes
-  useEffect(() => {
-    const initialMap: Record<string, string> = {};
-    assessment.questions.forEach((q) => {
-      initialMap[q.id] =
-        q.starterCode?.[language] ||
-        q.starterCode?.javascript ||
-        `function solution(input) {\n  // Write solution here\n}`;
-    });
-    setCodeMap(initialMap);
-  }, [assessment]);
-
-  // Unified Strike & Violation Handler (Audio silent)
-  const triggerStrikeViolation = useCallback(
-    (params: {
-      type: ProctoringEventType;
-      severity: Severity;
-      evidenceBase64?: string;
-      metadata?: Record<string, unknown>;
-      message: string;
-    }) => {
-      if (isAutoTerminating) return;
-
-      setStrikeCount((prev) => {
-        const nextStrike = prev + 1;
-
-        // Emit proctoring event to server
-        onEmitProctoringEvent({
-          type: params.type,
-          severity: params.severity,
-          evidenceBase64: params.evidenceBase64 || engineRef.current?.captureSnapshot(),
-          metadata: {
-            ...params.metadata,
-            strikeNumber: nextStrike,
-            maxAllowedStrikes: MAX_WARNING_STRIKES,
-            message: params.message,
-          },
-        });
-
-        // Degrade trust score
-        const penalty = params.severity === 'CRITICAL' ? 16 : params.severity === 'HIGH' ? 8 : 4;
-        setTrustScore((t) => Math.max(10, t - penalty));
-
-        if (nextStrike >= MAX_WARNING_STRIKES) {
-          // 5th strike reached -> Instant Auto-Termination
-          setIsAutoTerminating(true);
-          setWarningModalMessage(null);
-          cleanupHardwareAndStreams();
-        } else {
-          setWarningModalMessage(params.message);
-        }
-
-        return nextStrike;
-      });
-    },
-    [isAutoTerminating, onEmitProctoringEvent, cleanupHardwareAndStreams],
-  );
-
-  const triggerStrikeRef = useRef(triggerStrikeViolation);
-  useEffect(() => {
-    triggerStrikeRef.current = triggerStrikeViolation;
-  }, [triggerStrikeViolation]);
+  }, [onFinishExam, saveDrafts, stopProctoring]);
 
   // Optional Fullscreen Toggle Helper
   const toggleFullscreen = useCallback(() => {
@@ -204,164 +134,37 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
     }
   }, []);
 
-  // Auto-termination countdown effect
   useEffect(() => {
-    if (!isAutoTerminating) return;
+    const onChange = () => setIsFullscreenMode(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
 
-    const timer = setInterval(() => {
-      setAutoSubmitCountdown((c) => {
-        if (c <= 1) {
-          clearInterval(timer);
-          cleanupHardwareAndStreams();
-          onFinishExam();
-          return 0;
-        }
-        return c - 1;
-      });
-    }, 1000);
-
+  // The server has already ended the exam. This only gives the candidate time to read why.
+  useEffect(() => {
+    if (!endedByStrikes) return;
+    const timer = setInterval(() => setAutoSubmitCountdown((c) => Math.max(0, c - 1)), 1000);
     return () => clearInterval(timer);
-  }, [isAutoTerminating, onFinishExam, cleanupHardwareAndStreams]);
-
-  // Initialize Client AI Proctoring Engine & Event Listeners once on mount
+  }, [endedByStrikes]);
   useEffect(() => {
-    const engine = new ClientProctoringEngine();
-    engineRef.current = engine;
-
-    if (videoRef.current) {
-      engine.initialize(
-        videoRef.current,
-        (violation) => {
-          let userMsg = 'Proctoring integrity violation detected.';
-          if (violation.type === 'NO_FACE') {
-            userMsg = 'No face detected in camera frame. Please keep your face clearly visible.';
-          } else if (violation.type === 'MULTIPLE_FACES') {
-            userMsg = 'Multiple faces detected in camera frame.';
-          } else if (violation.type === 'VOICE_DETECTED') {
-            userMsg = 'Human speech or voice activity detected by audio sensor.';
-          } else if (violation.type === 'CAMERA_DISABLED') {
-            userMsg = 'Camera was covered or disconnected.';
-          }
-
-          triggerStrikeRef.current({
-            type: violation.type,
-            severity: violation.severity,
-            evidenceBase64: violation.evidenceBase64,
-            metadata: violation.metadata,
-            message: userMsg,
-          });
-        },
-        (telem) => {
-          setTelemetry(telem);
-        },
-      );
-    }
-
-    // Fullscreen state listener (for optional indicator)
-    const handleFullscreenChange = () => {
-      setIsFullscreenMode(Boolean(document.fullscreenElement));
-    };
-
-    // Tab switch listener
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        triggerStrikeRef.current({
-          type: 'TAB_SWITCH',
-          severity: 'HIGH',
-          evidenceBase64: engine.captureSnapshot(),
-          metadata: { message: 'Candidate switched browser tabs' },
-          message: 'Tab switch detected. Navigating away from the assessment is prohibited.',
-        });
-      }
-    };
-
-    // Window blur listener
-    const handleBlur = () => {
-      triggerStrikeRef.current({
-        type: 'WINDOW_BLUR',
-        severity: 'MEDIUM',
-        metadata: { message: 'Assessment window lost focus' },
-        message: 'Assessment window lost focus. Please remain active on the exam screen.',
-      });
-    };
-
-    // Anti-cheat shortcuts
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'v')) {
-        e.preventDefault();
-        triggerStrikeRef.current({
-          type: 'COPY_PASTE_ATTEMPT',
-          severity: 'MEDIUM',
-          evidenceBase64: engine.captureSnapshot(),
-          metadata: { key: e.key, action: e.key === 'c' ? 'Copy' : 'Paste' },
-          message: 'Copy / Paste disabled during proctored assessment.',
-        });
-      }
-      if (e.key === 'F12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'I')) {
-        e.preventDefault();
-        triggerStrikeRef.current({
-          type: 'DEVTOOLS_ATTEMPT',
-          severity: 'HIGH',
-          metadata: { action: 'DevTools inspection shortcut' },
-          message: 'Developer tools inspection is disabled.',
-        });
-      }
-    };
-
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('blur', handleBlur);
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('blur', handleBlur);
-      window.removeEventListener('keydown', handleKeyDown);
-      cleanupHardwareAndStreams();
-    };
-  }, [cleanupHardwareAndStreams]);
+    if (autoSubmitCountdown === 0) void finish();
+  }, [autoSubmitCountdown, finish]);
 
   // Countdown timer loop
   useEffect(() => {
-    if (isAutoTerminating) return;
-
+    if (endedByStrikes) return;
     const timer = setInterval(() => {
       const left = secondsLeft();
       setSecondsRemaining(left);
+      // The server accepts nothing after the deadline, so the last changes are saved just before it.
+      if (left > 0 && left <= 2) void saveDrafts();
       if (left === 0) {
         clearInterval(timer);
-        cleanupHardwareAndStreams();
-        onFinishExam();
+        void finish();
       }
     }, 1000);
-
     return () => clearInterval(timer);
-  }, [isAutoTerminating, onFinishExam, cleanupHardwareAndStreams, secondsLeft]);
-
-  const currentCode =
-    codeMap[currentQuestion.id] ||
-    currentQuestion.starterCode?.[language] ||
-    `function solution() {}`;
-
-  const handleCodeChange = (newCode: string) => {
-    setCodeMap((prev) => ({ ...prev, [currentQuestion.id]: newCode }));
-  };
-
-  const handleLanguageChange = (lang: 'javascript' | 'typescript' | 'python') => {
-    setLanguage(lang);
-    if (currentQuestion.starterCode?.[lang]) {
-      setCodeMap((prev) => ({ ...prev, [currentQuestion.id]: currentQuestion.starterCode![lang]! }));
-    }
-  };
-
-  const handleResetStarter = () => {
-    const starter =
-      currentQuestion.starterCode?.[language] ||
-      currentQuestion.starterCode?.javascript ||
-      '';
-    setCodeMap((prev) => ({ ...prev, [currentQuestion.id]: starter }));
-  };
+  }, [endedByStrikes, finish, saveDrafts, secondsLeft]);
 
   const handleRun = async () => {
     setRunningCode(true);
@@ -403,10 +206,9 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
     }
   };
 
-  const handleManualFinish = async () => {
+  const handleManualFinish = () => {
     setShowConfirmSubmit(false);
-    cleanupHardwareAndStreams();
-    await onFinishExam();
+    void finish();
   };
 
   const minutes = Math.floor(secondsRemaining / 60);
@@ -486,7 +288,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {/* Warning Strikes Indicator */}
           <div
-            title={`${strikeCount} of ${MAX_WARNING_STRIKES} violation warnings. Assessment automatically terminates at 5 warnings.`}
+            title={`${strikes} of ${MAX_STRIKES} warnings. The exam ends at ${MAX_STRIKES}.`}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -494,28 +296,28 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               padding: '5px 10px',
               borderRadius: 6,
               background: '#131926',
-              border: `1px solid ${strikeCount >= 4 ? '#ef4444' : strikeCount >= 2 ? '#f59e0b' : '#1e293b'}`,
+              border: `1px solid ${strikes >= 4 ? '#ef4444' : strikes >= 2 ? '#f59e0b' : '#1e293b'}`,
             }}
           >
             <span
               style={{
                 fontSize: 12,
                 fontWeight: 600,
-                color: strikeCount >= 4 ? '#f87171' : strikeCount >= 2 ? '#fbbf24' : '#94a3b8',
+                color: strikes >= 4 ? '#f87171' : strikes >= 2 ? '#fbbf24' : '#94a3b8',
               }}
             >
-              Warnings: {strikeCount}/{MAX_WARNING_STRIKES}
+              Warnings: {strikes}/{MAX_STRIKES}
             </span>
 
             <div style={{ display: 'flex', gap: 3 }}>
-              {Array.from({ length: MAX_WARNING_STRIKES }).map((_, i) => (
+              {Array.from({ length: MAX_STRIKES }).map((_, i) => (
                 <span
                   key={i}
                   style={{
                     width: 6,
                     height: 6,
                     borderRadius: '50%',
-                    background: i < strikeCount ? '#ef4444' : '#334155',
+                    background: i < strikes ? '#ef4444' : '#334155',
                   }}
                 />
               ))}
@@ -542,10 +344,16 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                 width: 6,
                 height: 6,
                 borderRadius: '50%',
-                background: trustScore >= 70 ? '#10b981' : '#ef4444',
+                background: trustScore >= 70 && !proctoring.devicesOff ? '#10b981' : '#ef4444',
               }}
             />
-            {trustScore >= 70 ? 'Proctoring Active' : `${trustScore}% Trust`}
+            {!telemetry || telemetry.faceCheck === 'LOADING'
+              ? 'Starting proctoring'
+              : proctoring.devicesOff
+                ? 'Camera or microphone off'
+                : trustScore >= 70
+                  ? 'Proctoring active'
+                  : `${trustScore}% trust`}
           </div>
 
           {/* Timer */}
@@ -606,6 +414,25 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
           </button>
         </div>
       </header>
+
+      {proctoring.devicesOff && !finishing && !endedByStrikes && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: '#450a0a', color: '#fecaca', fontSize: 13 }}>
+          <ShieldAlert size={16} />
+          <span>Your camera or microphone is off. The hiring team will see how long it stays off.</span>
+          <button
+            onClick={() => void proctoring.reconnect()}
+            style={{ padding: '5px 12px', borderRadius: 5, background: '#fecaca', border: 'none', color: '#450a0a', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+          >
+            Turn it back on
+          </button>
+        </div>
+      )}
+      {proctoring.notice && !finishing && !endedByStrikes && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', background: '#422006', color: '#fde68a', fontSize: 13 }}>
+          <AlertTriangle size={16} />
+          <span>{proctoring.notice} This is not counted as a warning.</span>
+        </div>
+      )}
 
       {/* Main Workspace Layout */}
       <div style={{ display: 'grid', gridTemplateColumns: '400px 1fr', flex: 1, overflow: 'hidden' }}>
@@ -680,87 +507,6 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
           )}
 
-          {/* Demo Violation Simulator */}
-          <div style={{ marginTop: 'auto', paddingTop: 14, borderTop: '1px solid #1e293b' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
-                Testing Simulator:
-              </span>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                {MAX_WARNING_STRIKES - strikeCount} Warnings Left
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <button
-                onClick={() => {
-                  triggerStrikeViolation({
-                    type: 'TAB_SWITCH',
-                    severity: 'HIGH',
-                    message: 'Tab switch detected.',
-                  });
-                }}
-                style={{
-                  fontSize: 11,
-                  padding: '4px 8px',
-                  borderRadius: 4,
-                  background: '#131926',
-                  border: '1px solid #1e293b',
-                  color: '#fbbf24',
-                  cursor: 'pointer',
-                  fontWeight: 500,
-                }}
-              >
-                +1 Tab Switch Warning
-              </button>
-
-              <button
-                onClick={() => {
-                  triggerStrikeViolation({
-                    type: 'NO_FACE',
-                    severity: 'HIGH',
-                    message: 'Face out of camera frame.',
-                  });
-                }}
-                style={{
-                  fontSize: 11,
-                  padding: '4px 8px',
-                  borderRadius: 4,
-                  background: '#131926',
-                  border: '1px solid #1e293b',
-                  color: '#38bdf8',
-                  cursor: 'pointer',
-                  fontWeight: 500,
-                }}
-              >
-                +1 Face Out Warning
-              </button>
-
-              <button
-                onClick={() => {
-                  for (let i = 0; i < 5; i++) {
-                    triggerStrikeViolation({
-                      type: 'TAB_SWITCH',
-                      severity: 'CRITICAL',
-                      message: 'Proctoring violation limit reached (5/5 strikes).',
-                    });
-                  }
-                }}
-                style={{
-                  fontSize: 11,
-                  padding: '4px 8px',
-                  borderRadius: 4,
-                  background: '#1c1917',
-                  border: '1px solid #ef4444',
-                  color: '#f87171',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                }}
-              >
-                Trigger 5th Warning Auto-Submit
-              </button>
-            </div>
-          </div>
         </div>
 
         {/* Right Pane: Code Editor & Execution Console */}
@@ -777,9 +523,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               overflow: 'hidden',
               background: '#090d14',
               border: `1px solid ${
-                !telemetry.faceDetected || telemetry.faceCount > 1 || telemetry.cameraCovered
-                  ? '#ef4444'
-                  : '#334155'
+                proctoring.devicesOff || faceProblem ? '#ef4444' : '#334155'
               }`,
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.6)',
               zIndex: 15,
@@ -814,17 +558,23 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                 justifyContent: 'space-between',
               }}
             >
-              <span style={{ color: telemetry.faceDetected ? '#34d399' : '#f87171' }}>
-                {telemetry.cameraCovered
-                  ? 'COVERED'
-                  : !telemetry.faceDetected
-                  ? 'NO FACE'
-                  : telemetry.faceCount > 1
-                  ? '2+ FACES'
-                  : 'FACE OK'}
+              <span style={{ color: proctoring.devicesOff || faceProblem ? '#f87171' : '#34d399' }}>
+                {!telemetry?.cameraOn
+                  ? 'CAMERA OFF'
+                  : telemetry.cameraCovered
+                    ? 'PICTURE IS BLACK'
+                    : telemetry.faceCheck === 'LOADING'
+                      ? 'STARTING'
+                      : telemetry.faceCheck === 'OFF'
+                        ? 'NO FACE CHECK'
+                        : telemetry.faceCount === 0
+                          ? 'NO FACE'
+                          : telemetry.faceCount > 1
+                            ? `${telemetry.faceCount} FACES`
+                            : 'FACE SEEN'}
               </span>
               <span style={{ color: '#94a3b8' }}>
-                {telemetry.audioDecibels} dB
+                {telemetry?.microphoneOn ? (telemetry.speech ? 'SPEECH?' : `MIC ${telemetry.audioLevel}%`) : 'MIC OFF'}
               </span>
             </div>
           </div>
@@ -843,7 +593,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <select
                 value={language}
-                onChange={(e) => handleLanguageChange(e.target.value as any)}
+                onChange={(e) => drafts.setLanguageOf(currentQuestion, e.target.value as ExamLanguage)}
                 style={{
                   padding: '4px 8px',
                   borderRadius: 5,
@@ -861,7 +611,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               </select>
 
               <button
-                onClick={handleResetStarter}
+                onClick={() => drafts.reset(currentQuestion)}
                 title="Reset code template"
                 style={{
                   display: 'flex',
@@ -881,9 +631,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
 
             <div style={{ fontSize: 11, color: '#64748b', marginRight: 180 }}>
-              Gaze: <strong style={{ color: telemetry.gazeDirection === 'CENTER' ? '#34d399' : '#fbbf24' }}>
-                {telemetry.gazeDirection}
-              </strong>
+              {drafts.unsaved ? 'Saving...' : 'All code saved'}
             </div>
           </div>
 
@@ -909,7 +657,14 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
 
             <textarea
               value={currentCode}
-              onChange={(e) => handleCodeChange(e.target.value)}
+              ref={editorRef}
+              aria-label="Code editor"
+              onChange={(e) => {
+                const { inputType } = e.nativeEvent as InputEvent;
+                if (proctoring.acceptsChange(currentCode, e.target.value, inputType)) {
+                  drafts.setCodeOf(currentQuestion, e.target.value);
+                }
+              }}
               spellCheck={false}
               style={{
                 flex: 1,
@@ -1160,7 +915,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
       </div>
 
       {/* Warning Strike Modal (Strikes 1 to 4) */}
-      {warningModalMessage && !isAutoTerminating && (
+      {proctoring.warning && !endedByStrikes && !finishing && (
         <div
           style={{
             position: 'fixed',
@@ -1187,11 +942,11 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             <AlertTriangle size={32} color="#f59e0b" style={{ margin: '0 auto 10px' }} />
 
             <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 6, color: '#f1f5f9' }}>
-              Proctoring Warning ({strikeCount}/{MAX_WARNING_STRIKES})
+              Proctoring Warning ({strikes}/{MAX_STRIKES})
             </h3>
 
             <p style={{ fontSize: 13, color: '#cbd5e1', marginBottom: 14, lineHeight: 1.5 }}>
-              {warningModalMessage}
+              {proctoring.warning}
             </p>
 
             <div
@@ -1204,18 +959,18 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 6, color: '#64748b' }}>
-                <span>Strikes: {strikeCount} of {MAX_WARNING_STRIKES}</span>
-                <span style={{ color: '#f87171' }}>{MAX_WARNING_STRIKES - strikeCount} Warnings Left</span>
+                <span>Strikes: {strikes} of {MAX_STRIKES}</span>
+                <span style={{ color: '#f87171' }}>{MAX_STRIKES - strikes} Warnings Left</span>
               </div>
               <div style={{ display: 'flex', gap: 4 }}>
-                {Array.from({ length: MAX_WARNING_STRIKES }).map((_, i) => (
+                {Array.from({ length: MAX_STRIKES }).map((_, i) => (
                   <div
                     key={i}
                     style={{
                       flex: 1,
                       height: 5,
                       borderRadius: 3,
-                      background: i < strikeCount ? '#ef4444' : '#1e293b',
+                      background: i < strikes ? '#ef4444' : '#1e293b',
                     }}
                   />
                 ))}
@@ -1223,7 +978,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
 
             <button
-              onClick={() => setWarningModalMessage(null)}
+              onClick={proctoring.dismissWarning}
               style={{
                 width: '100%',
                 padding: '10px 20px',
@@ -1236,14 +991,14 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                 cursor: 'pointer',
               }}
             >
-              Acknowledge & Continue ({MAX_WARNING_STRIKES - strikeCount} Left)
+              Acknowledge & Continue ({MAX_STRIKES - strikes} Left)
             </button>
           </div>
         </div>
       )}
 
       {/* 5-Strike Auto-Termination Modal */}
-      {isAutoTerminating && (
+      {endedByStrikes && (
         <div
           style={{
             position: 'fixed',
@@ -1274,7 +1029,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </h1>
 
             <p style={{ fontSize: 13, color: '#94a3b8', marginBottom: 16, lineHeight: 1.5 }}>
-              The maximum of <strong>5 proctoring violations</strong> has been reached. In accordance with integrity rules, this assessment has ended and your solutions are being submitted to the recruitment committee.
+              The maximum of <strong>5 proctoring violations</strong> has been reached, so this assessment has ended. The code you saved and submitted has been sent to the hiring team.
             </p>
 
             <div
@@ -1304,10 +1059,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
 
             <button
-              onClick={() => {
-                cleanupHardwareAndStreams();
-                onFinishExam();
-              }}
+              onClick={() => void finish()}
               style={{
                 width: '100%',
                 padding: '12px',
@@ -1320,7 +1072,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                 cursor: 'pointer',
               }}
             >
-              Submitting Assessment ({autoSubmitCountdown}s)...
+              {autoSubmitCountdown ? `Continue (${autoSubmitCountdown}s)` : 'Submitting...'}
             </button>
           </div>
         </div>
@@ -1353,7 +1105,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               Finalize & Submit Assessment?
             </h3>
             <p style={{ fontSize: 13, color: '#94a3b8', marginBottom: 20 }}>
-              Your test evaluation and proctoring telemetry will be submitted to the hiring team. Camera and microphone hardware will be immediately turned off.
+              You cannot come back after this. Code you have not submitted yet will be graded as it is now. Your camera and microphone will be turned off.
             </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -1389,6 +1141,28 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {finishing && (
+        <div
+          role="alert"
+          style={{ position: 'fixed', inset: 0, background: 'rgba(10, 13, 20, 0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, zIndex: 400, color: '#f1f5f9', fontSize: 14 }}
+        >
+          {finishError ? (
+            <>
+              <p>{finishError}</p>
+              <p style={{ color: '#94a3b8', fontSize: 13 }}>Your saved code is safe. Check your connection and try again.</p>
+              <button
+                onClick={() => void finish()}
+                style={{ padding: '8px 16px', borderRadius: 6, background: '#2563eb', border: 'none', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Try again
+              </button>
+            </>
+          ) : (
+            <p>Submitting your exam and grading your code...</p>
+          )}
         </div>
       )}
     </div>

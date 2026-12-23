@@ -10,3 +10,6 @@ coverage/
 .turbo
 .DS_Store
 
+
+# Copied from node_modules by apps/web/scripts/copy-mediapipe.mjs
+apps/web/public/mediapipe/vision_wasm_internal.*

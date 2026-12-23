@@ -646,7 +646,11 @@ Explanation:
         windowBlurs: 0,
         fullscreenExits: 0,
         copyPastes: 0,
+        cameraInterruptions: 0,
+        devtoolsAttempts: 0,
       },
+      strikes: 0,
+      monitoring: { monitoredSeconds: 3600, coveragePercent: 100, gaps: [] },
       events: procEvents,
     };
 
@@ -837,7 +841,12 @@ function solution(capacity, ops) {
         windowBlurs: 2,
         fullscreenExits: 1,
         copyPastes: 2,
+        cameraInterruptions: 0,
+        devtoolsAttempts: 0,
       },
+      strikes: 5,
+      endedByStrikes: true,
+      monitoring: { monitoredSeconds: 3600, coveragePercent: 100, gaps: [] },
       events: procEvents,
     };
 

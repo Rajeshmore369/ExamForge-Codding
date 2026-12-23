@@ -10,8 +10,8 @@ import {
   CandidateReport,
   AuditLog,
   CodeExecutionResponse,
+  ExamState,
   ProctoringEventType,
-  Severity,
 } from '@platform/shared';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
@@ -25,6 +25,28 @@ export interface StaffSession {
 /** Fired when a staff request is refused because the session has ended. */
 export const SIGNED_OUT_EVENT = 'staff-signed-out';
 const CANDIDATE_OR_AUTH_PATH = /^\/(auth|exam|proctoring)\//;
+
+/** The API answered, but refused the request. A lost connection gives another kind of error. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ProctoringDetail {
+  action?: 'COPY' | 'CUT' | 'PASTE' | 'DROP' | 'INSERT' | 'CAMERA' | 'MICROPHONE' | 'COVERED';
+  count?: number;
+}
+
+export interface ProctoringStatus {
+  state: ExamState;
+  strikes: number;
+  trustScore: number;
+}
 
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
@@ -43,7 +65,11 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
         window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
       }
       const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson?.error?.message || `API error (${res.status}): ${res.statusText}`);
+      throw new ApiError(
+        errJson?.error?.message || `API error (${res.status}): ${res.statusText}`,
+        res.status,
+        errJson?.error?.code,
+      );
     }
 
     const json = await res.json();
@@ -172,6 +198,27 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  saveDraft: (data: { sessionId: string; questionId: string; language: string; sourceCode: string }) => {
+    const body = JSON.stringify(data);
+    // keepalive lets the request finish while the page closes. Browsers allow it for small requests only.
+    return request<{ savedAt: string }>(`/exam/${data.sessionId}/draft`, {
+      method: 'POST',
+      body,
+      keepalive: document.hidden && new Blob([body]).size < 60_000,
+    });
+  },
+
+  /** Round trip to the API in milliseconds: the middle of three tries. */
+  measureLatency: async (): Promise<number> => {
+    const times: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const start = performance.now();
+      await fetch(API_BASE, { cache: 'no-store' });
+      times.push(performance.now() - start);
+    }
+    return Math.round(times.sort((a, b) => a - b)[1]);
+  },
+
   submitCompleteExam: (sessionId: string) =>
     request<{ session: ExamSession }>(`/exam/${sessionId}/submit`, {
       method: 'POST',
@@ -181,19 +228,19 @@ export const api = {
   emitProctoringEvent: (data: {
     sessionId: string;
     type: ProctoringEventType;
-    severity: Severity;
     evidenceBase64?: string;
-    evidenceUrl?: string;
-    metadata?: Record<string, unknown>;
+    detail?: ProctoringDetail;
   }) =>
-    request<{
-      event: any;
-      trustScore: number;
-      violationsCount: any;
-    }>(`/proctoring/${data.sessionId}/events`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+    request<ProctoringStatus>(`/proctoring/${data.sessionId}/events`, { method: 'POST', body: JSON.stringify(data) }),
+
+  sendHeartbeat: (data: {
+    sessionId: string;
+    camera: boolean;
+    microphone: boolean;
+    faceCheck: boolean;
+    focused: boolean;
+  }) =>
+    request<ProctoringStatus>(`/proctoring/${data.sessionId}/heartbeat`, { method: 'POST', body: JSON.stringify(data) }),
 
   getProctoringTimeline: (sessionId: string) =>
     request<any>(`/proctoring/${sessionId}/timeline`),
