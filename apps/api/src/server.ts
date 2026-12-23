@@ -51,6 +51,7 @@ import { buildQuestion, newQuestionSchema } from './questions';
 import { fromBank, QUESTION_BANK } from './questionBank';
 import { hashPassword, verifyPassword } from './password';
 import {
+  ExamSession,
   Candidate,
   Company,
   Job,
@@ -59,6 +60,7 @@ import {
   CandidateStatus,
   isMcq,
   MAX_STRIKES,
+  PROCTORING_CONSENT,
 } from '@platform/shared';
 
 const app = express();
@@ -407,35 +409,61 @@ app.post('/api/v1/candidates', (req: Request, res: Response) => {
   res.status(201).json({ data: candidate });
 });
 
-app.post('/api/v1/candidates/import', (req: Request, res: Response) => {
-  const { candidates } = req.body;
-  if (!Array.isArray(candidates)) {
-    return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'candidates must be an array' } });
-  }
+const importSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, 'A name is missing').max(200),
+        email: z.string().trim().toLowerCase().max(254).pipe(z.email('An email address is not valid')),
+        phone: z.string().trim().max(50).optional(),
+        jobId: z.string().optional(),
+      }),
+    )
+    .min(1, 'Add at least one candidate')
+    .max(1000, 'Add at most 1,000 candidates at a time'),
+});
 
+// Adds many candidates. An email that the company already has is skipped, so the same list can be sent again.
+app.post('/api/v1/candidates/import', (req: Request, res: Response) => {
+  const input = importSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { company, user } = staffOf(res);
+  const known = new Set(ownedList(res, db.candidates).map((c) => c.email.toLowerCase()));
   const now = new Date().toISOString();
   const created: Candidate[] = [];
 
-  for (const item of candidates) {
-    const id = `cand_${randomUUID()}`;
-    const job = owned(res, db.jobs, item.jobId);
-    const cand: Candidate = {
-      id,
-      name: item.name,
-      email: item.email,
-      phone: item.phone,
-      status: 'APPLIED',
-      companyId: staffOf(res).company.id,
+  for (const { name, email, phone, jobId } of input.data.candidates) {
+    if (known.has(email)) continue;
+    known.add(email);
+    const job = owned(res, db.jobs, jobId);
+    const candidate: Candidate = {
+      id: `cand_${randomUUID()}`,
+      name,
+      email,
+      phone: phone || undefined,
+      status: 'ELIGIBLE',
+      companyId: company.id,
       jobId: job?.id,
       jobTitle: job?.title,
       createdAt: now,
       updatedAt: now,
     };
-    db.candidates.set(cand.id, cand);
-    created.push(cand);
+    db.candidates.set(candidate.id, candidate);
+    created.push(candidate);
   }
 
-  res.status(201).json({ data: created, count: created.length });
+  if (created.length) {
+    db.addAuditLog({
+      companyId: company.id,
+      userName: user.name,
+      action: 'IMPORTED_CANDIDATES',
+      entityType: 'Candidate',
+      entityId: created[0].id,
+      details: `Added ${created.length} candidates from a list`,
+      createdAt: now,
+    });
+  }
+  res.status(201).json({ data: { created, skipped: input.data.candidates.length - created.length } });
 });
 
 // Outcomes such as HIRED and REJECTED are set only through the decision route.
@@ -484,6 +512,7 @@ const bankIdsSchema = z
 const assessmentQuestionsSchema = z.object({
   questions: z.array(newQuestionSchema).max(100).optional(),
   questionBankIds: bankIdsSchema.optional(),
+  phonesAllowed: z.boolean().default(true),
 });
 
 app.post('/api/v1/assessments', (req: Request, res: Response) => {
@@ -510,6 +539,7 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
     jobId: job?.id,
     jobTitle: job?.title,
     questions: chosen?.map((q, i) => buildQuestion(q, i + 1)) ?? ownedList(res, db.assessments).flatMap((a) => a.questions).slice(0, 2),
+    phonesAllowed: input.data.phonesAllowed,
     rules: [
       'Webcam & microphone required',
       'Tab switching is recorded',
@@ -532,6 +562,27 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
   });
 
   res.status(201).json({ data: assessment });
+});
+
+app.patch('/api/v1/assessments/:id', (req: Request, res: Response) => {
+  const asm = owned(res, db.assessments, getParam(req.params.id));
+  if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  const input = z.strictObject({ phonesAllowed: z.boolean() }).safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const now = new Date().toISOString();
+  Object.assign(asm, input.data, { updatedAt: now });
+  db.assessments.save(asm.id);
+
+  db.addAuditLog({
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
+    action: 'UPDATED_ASSESSMENT',
+    entityType: 'Assessment',
+    entityId: asm.id,
+    details: `Phones ${asm.phonesAllowed ? 'allowed' : 'not allowed'}: ${asm.title}`,
+    createdAt: now,
+  });
+  res.json({ data: asm });
 });
 
 // The questions of a running exam stay as they are, so every candidate is scored on the test they were given.
@@ -617,6 +668,7 @@ const invitationTo = (
   companyName: company.name,
   assessmentTitle: assessment.title,
   durationMinutes: assessment.durationMinutes,
+  phonesAllowed: assessment.phonesAllowed !== false,
   secretCode,
   expiresAt,
 });
@@ -682,6 +734,10 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
 
   // Create or retrieve exam session
   let session = sessionFor(assignment);
+  if (phoneRefused(req, assessment, session)) {
+    examCodeByIp.release(ip);
+    return noPhones(res);
+  }
   if (session) finishIfExpired(session);
   if (!session?.startedAt && assignment.expiresAt && Date.now() >= Date.parse(assignment.expiresAt)) {
     return res.status(404).json({ error: { code: 'INVALID_CODE', message: 'Secret exam code not found or expired.' } });
@@ -728,12 +784,23 @@ function requireRunningExam(_req: Request, res: Response, next: NextFunction) {
   res.status(409).json({ error: { code: 'EXAM_NOT_STARTED', message: 'Start the exam first' } });
 }
 
+/** A phone asked for the desktop version of a page hides what it is, so the page also says whether it is on a touch screen. */
+const isPhone = (req: Request) => req.body?.phone === true || /Mobi|Android/i.test(req.get('user-agent') ?? '');
+/** An exam that was started on a phone goes on there, also if staff turn phones off meanwhile. */
+const phoneRefused = (req: Request, asm: Assessment | undefined, session: ExamSession | undefined) =>
+  asm?.phonesAllowed === false && isPhone(req) && !(session?.startedAt && session.hardwareChecks?.phone);
+const noPhones = (res: Response) =>
+  res.status(403).json({
+    error: { code: 'PHONE_NOT_ALLOWED', message: 'This test cannot be taken on a phone or a tablet. Open it on a laptop or a computer. Your code still works.' },
+  });
+
 // Step 2: Pre-check submission (camera, mic, browser). The exam cannot start without a camera and a microphone.
 const precheckSchema = z.object({
   camera: z.literal(true, 'Your camera must be on to take this exam'),
   microphone: z.literal(true, 'Your microphone must be on to take this exam'),
   browser: z.literal(true, 'This browser cannot run the exam'),
   latency: z.number().min(0).max(60_000).default(0),
+  consent: z.literal(PROCTORING_CONSENT.version, 'Agree to the use of your camera and microphone first. Reload the page if you already did'),
 });
 
 app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Response) => {
@@ -741,6 +808,7 @@ app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Respon
   finishIfExpired(session);
   if (!['AUTHENTICATING', 'READY', 'IN_PROGRESS'].includes(session.state)) return examIsOver(res);
 
+  if (phoneRefused(req, db.assessments.get(session.assessmentId), session)) return noPhones(res);
   const input = precheckSchema.safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
   session.hardwareChecks = {
@@ -748,8 +816,10 @@ app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Respon
     microphone: input.data.microphone,
     browser: input.data.browser,
     networkLatencyMs: Math.round(input.data.latency),
+    phone: session.hardwareChecks?.phone || isPhone(req),
     verifiedAt: new Date().toISOString(),
   };
+  session.consent ??= { version: input.data.consent, givenAt: new Date().toISOString() };
   // Coming back to a running exam must not take it out of progress.
   if (session.state !== 'IN_PROGRESS') session.state = 'READY';
   db.examSessions.save(session.id);

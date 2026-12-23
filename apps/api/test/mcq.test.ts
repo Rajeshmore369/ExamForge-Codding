@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
 import { removeDatabases, testEnvironment } from './environment';
 
@@ -73,7 +74,7 @@ async function enter(assessmentId: string, candidateId: string) {
     secretCode,
     entered: entered.body.data,
     start: async () => {
-      await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true }, as);
+      await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, consent: PROCTORING_CONSENT.version }, as);
       return (await call('/exam/start', { sessionId: id }, as)).body.data;
     },
     choose: (questionId: string, optionIds: unknown) => call(`/exam/${id}/choice`, { questionId, optionIds }, as),

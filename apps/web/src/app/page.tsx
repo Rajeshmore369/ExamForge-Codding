@@ -9,6 +9,7 @@ import { JobsView } from '../components/hr/JobsView';
 import { CandidatesView } from '../components/hr/CandidatesView';
 import { AssessmentsView } from '../components/hr/AssessmentsView';
 import { CandidateReportView } from '../components/hr/CandidateReportView';
+import { FinishedExams, hasFinished } from '../components/hr/FinishedExams';
 import { AuditLogsView } from '../components/hr/AuditLogsView';
 import { ExamAuthView } from '../components/exam/ExamAuthView';
 import { ExamPreCheckView } from '../components/exam/ExamPreCheckView';
@@ -167,6 +168,7 @@ export default function Home() {
     microphone: boolean;
     browser: boolean;
     latency: number;
+    consent: string;
   }) => {
     if (!activeSession) return;
     await api.submitPreCheck({
@@ -260,11 +262,11 @@ export default function Home() {
           <div style={{ maxWidth: 1440, margin: '0 auto' }}>
             {hrTab === 'dashboard' && (
               <DashboardView
+                companyName={staff?.company.name ?? ''}
                 stats={stats}
                 candidates={candidates}
                 onSelectCandidateReport={handleSelectCandidateReport}
-                onNavigateTab={(tab) => setHrTab(tab)}
-                onLaunchExamCode={handleLaunchExamCode}
+                onNavigateTab={setHrTab}
               />
             )}
 
@@ -292,6 +294,11 @@ export default function Home() {
                   await api.createCandidate(c);
                   loadData();
                 }}
+                onImportCandidates={async (list) => {
+                  const result = await api.importCandidates(list);
+                  loadData();
+                  return result;
+                }}
                 onAssignAssessment={async (asmId, cIds) => {
                   await api.assignCandidates(asmId, cIds);
                   loadData();
@@ -318,6 +325,10 @@ export default function Home() {
                   await api.addFromBank(asmId, ids);
                   await loadData();
                 }}
+                onSetPhonesAllowed={async (asmId, allowed) => {
+                  await api.setPhonesAllowed(asmId, allowed);
+                  await loadData();
+                }}
                 onRemoveQuestion={async (asmId, qId) => {
                   await api.removeQuestion(asmId, qId);
                   loadData();
@@ -340,41 +351,16 @@ export default function Home() {
                     }}
                   />
                 ) : (
-                  <div className="glass-panel" style={{ padding: 40, textAlign: 'center' }}>
-                    <p style={{ color: 'var(--text-secondary)' }}>
-                      Select a completed candidate from the pipeline or dashboard to inspect their full AI proctoring report.
-                    </p>
-                    <button
-                      onClick={() => handleSelectCandidateReport('cand_3')}
-                      style={{
-                        marginTop: 16,
-                        padding: '10px 20px',
-                        borderRadius: 8,
-                        background: 'var(--accent-primary)',
-                        color: '#fff',
-                        border: 'none',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      View Liam Davis Sample Report (Clean)
-                    </button>
-                    <button
-                      onClick={() => handleSelectCandidateReport('cand_4')}
-                      style={{
-                        marginTop: 16,
-                        marginLeft: 12,
-                        padding: '10px 20px',
-                        borderRadius: 8,
-                        background: 'rgba(239, 68, 68, 0.2)',
-                        color: '#f87171',
-                        border: '1px solid rgba(239, 68, 68, 0.4)',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      View Elena Rostova Sample Report (Flagged)
-                    </button>
+                  <div className="page">
+                    <header className="page-head">
+                      <div>
+                        <h1>Reports</h1>
+                        <p>Everyone who has finished an exam. Open a report to see the answers and what the camera noticed.</p>
+                      </div>
+                    </header>
+                    <section className="sheet">
+                      <FinishedExams candidates={candidates.filter(hasFinished)} onOpen={handleSelectCandidateReport} />
+                    </section>
                   </div>
                 )}
               </div>

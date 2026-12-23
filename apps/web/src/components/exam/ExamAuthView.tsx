@@ -38,14 +38,14 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
       }}
     >
       <div
-        className="glass-panel"
+        className="glass-panel exam-entry"
         style={{
           width: '100%',
           maxWidth: 480,
           padding: '36px 32px',
-          background: 'rgba(17, 24, 39, 0.85)',
-          border: '1px solid rgba(99, 102, 241, 0.25)',
-          boxShadow: '0 20px 60px rgba(0, 0, 0, 0.6), 0 0 40px rgba(99, 102, 241, 0.15)',
+          background: 'var(--bg-card)',
+          border: '1px solid var(--line-indigo)',
+          boxShadow: 'var(--card-shadow)',
         }}
       >
         {/* Header Icon */}
@@ -55,20 +55,20 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
               width: 48,
               height: 48,
               borderRadius: 10,
-              background: '#2563eb',
+              background: 'var(--accent-fill)',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: 16,
             }}
           >
-            <Lock size={24} color="#fff" />
+            <Lock size={24} color="var(--on-accent)" />
           </div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.02em', marginBottom: 6 }}>
-            Proctored Assessment Entry
+          <h1 style={{ fontSize: 30, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
+            Start your exam
           </h1>
-          <p style={{ fontSize: 13, color: '#94a3b8' }}>
-            Enter your candidate secret code to begin hardware pre-check and technical assessment.
+          <p style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
+            Type the exam code from your invitation email. Next, we check your camera and microphone.
           </p>
         </div>
 
@@ -77,10 +77,10 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
             style={{
               padding: '10px 14px',
               borderRadius: 6,
-              background: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid #ef4444',
-              color: '#f87171',
-              fontSize: 13,
+              background: 'var(--tint-danger)',
+              border: '1px solid var(--accent-danger)',
+              color: 'var(--text-danger)',
+              fontSize: 15,
               marginBottom: 16,
             }}
           >
@@ -90,18 +90,22 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#94a3b8', marginBottom: 8 }}>
-              Secret Exam Access Code
+            <label style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
+              Exam code
             </label>
             <div style={{ position: 'relative' }}>
               <Key
                 size={16}
-                color="#3b82f6"
+                color="var(--accent-primary)"
                 style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' }}
               />
               <input
                 type="text"
                 required
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
                 placeholder="CODE-XXXX"
                 value={secretCode}
                 onChange={(e) => setSecretCode(e.target.value.toUpperCase())}
@@ -109,10 +113,10 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
                   width: '100%',
                   padding: '11px 14px 11px 40px',
                   borderRadius: 8,
-                  background: '#0a0d14',
-                  border: '1px solid #1e293b',
-                  color: '#f1f5f9',
-                  fontSize: 14,
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-color)',
+                  color: 'var(--text-primary)',
+                  fontSize: 16,
                   fontWeight: 700,
                   letterSpacing: '0.05em',
                   fontFamily: 'monospace',
@@ -132,27 +136,27 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
               gap: 8,
               padding: '12px',
               borderRadius: 8,
-              background: '#2563eb',
-              color: '#fff',
+              background: 'var(--accent-fill)',
+              color: 'var(--on-accent)',
               border: 'none',
               fontWeight: 600,
-              fontSize: 14,
+              fontSize: 16,
               cursor: 'pointer',
               transition: 'background 0.15s ease',
             }}
           >
-            {loading ? 'Validating Session...' : 'Authenticate & Begin Pre-Check'}
+            {loading ? 'Checking the code...' : 'Continue'}
             <ArrowRight size={16} />
           </button>
         </form>
 
         {/* Requirements Bullet list */}
-        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, color: '#64748b' }}>
+        <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--text-muted)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CheckCircle2 size={13} color="#10b981" /> Working Webcam & Microphone required
+            <CheckCircle2 size={13} color="var(--text-success)" /> You need a working camera and microphone
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CheckCircle2 size={13} color="#10b981" /> Browser AI proctoring active
+            <CheckCircle2 size={13} color="var(--text-success)" /> The exam is watched while you take it
           </div>
         </div>
       </div>

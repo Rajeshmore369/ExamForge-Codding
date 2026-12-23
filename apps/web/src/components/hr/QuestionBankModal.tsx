@@ -36,7 +36,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({ questions,
 
   return (
     <StudioModal title="Question Bank" width={760} onClose={onClose}>
-      <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
+      <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 12 }}>
         Tick the questions to add to <strong style={{ color: 'var(--accent-primary)' }}>{assessmentTitle}</strong>.
       </p>
       <select aria-label="Topic" value={topic} onChange={(e) => setTopic(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }}>
@@ -66,13 +66,13 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({ questions,
             <input type="checkbox" checked={picked.includes(q.id)} onChange={() => toggle(q.id)} style={{ marginTop: 3 }} />
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{q.title}</strong>
+                <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>{q.title}</strong>
                 <TypeBadge mcq={isMcq(q)} />
-                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   {q.topic}, {q.difficulty}, {q.marks} marks
                 </span>
               </span>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                 <InlineCode text={q.description.split('\n')[0]} />
               </span>
             </span>

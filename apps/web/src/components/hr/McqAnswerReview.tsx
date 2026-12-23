@@ -8,7 +8,7 @@ import { InlineCode, QuestionText } from '../QuestionText';
 export const McqAnswerReview: React.FC<{ question: Question; submission?: Submission }> = ({ question, submission }) => {
   const chosen = submission?.selectedOptionIds ?? [];
   return (
-    <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+    <div style={{ fontSize: 15, color: 'var(--text-primary)' }}>
       <QuestionText text={question.description} />
       <div style={{ marginTop: 12 }}>
         {question.options?.map((option, i) => {
@@ -31,7 +31,7 @@ export const McqAnswerReview: React.FC<{ question: Question; submission?: Submis
               <span style={{ whiteSpace: 'pre-wrap' }}>
                 {String.fromCharCode(65 + i)}. <InlineCode text={option.text} />
               </span>
-              <span style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', color: correct ? 'var(--accent-success)' : 'var(--accent-danger)' }}>
+              <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', color: correct ? 'var(--accent-success)' : 'var(--accent-danger)' }}>
                 {[picked && 'Chosen', correct && 'Correct answer'].filter(Boolean).join(', ')}
               </span>
             </div>
