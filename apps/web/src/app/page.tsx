@@ -303,6 +303,11 @@ export default function Home() {
                   await api.assignCandidates(asmId, cIds);
                   loadData();
                 }}
+                onSendAgain={async (cIds) => {
+                  const result = await api.sendInvitationsAgain(cIds);
+                  await loadData();
+                  return result;
+                }}
                 onSelectCandidateReport={handleSelectCandidateReport}
                 onLaunchExamCode={handleLaunchExamCode}
               />

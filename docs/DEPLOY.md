@@ -120,7 +120,8 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
   first. On the free plan the database stops when a limit is reached, and answers could then not be saved. Launch has no
   monthly minimum. Set its history window to 1 day, because Neon's history also holds deleted camera pictures.
 - **Resend:** the free plan sends 100 emails a day. Each invitation is one email, and each finished exam sends one to the
-  company address. More than that fails and is listed in the audit log as `NOT_SENT`. The Pro plan has no daily limit.
+  company address. The Pro plan has no daily limit. An invitation that fails is marked **Not sent** on the Candidates
+  page, with the reason, and **Send again** emails the same code. The Activity page lists every email.
   To stay free, add everyone with **Add Many** and invite 90 a day. A code works for 7 days, so 400 students need 5 days,
   and the exam must be before the first codes expire.
 

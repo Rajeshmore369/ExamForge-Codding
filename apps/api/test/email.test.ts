@@ -11,15 +11,16 @@ const PASSWORD = 'test-only-password-123';
 const FROM = 'ExamForge <exams@exams.test>';
 
 // Stands in for Resend, so no real email is sent.
-let answers: number[] = [];
+let answers: (number | [status: number, body: object])[] = [];
 const received: { path?: string; authorization?: string; key?: string; body: any }[] = [];
 const resend = createServer(async (req, res) => {
   let text = '';
   for await (const chunk of req) text += chunk;
   const { authorization, 'idempotency-key': key } = req.headers;
   received.push({ path: req.url, authorization, key: String(key), body: JSON.parse(text) });
-  const status = answers.shift() ?? 200;
-  res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(status === 200 ? { id: 'x' } : { message: 'no' }));
+  const answer = answers.shift() ?? 200;
+  const [status, content] = Array.isArray(answer) ? answer : [answer, answer === 200 ? { id: 'x' } : { message: 'no' }];
+  res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(content));
 });
 const runner = createServer(async (req, res) => {
   let text = '';
@@ -102,6 +103,46 @@ test('a busy provider is tried again as the same email, and a refusal is shown i
   await until(async () => (await audit())[0]?.action === 'EXAM_INVITATION_NOT_SENT');
   assert.equal(received.length, 4);
   assert.match((await audit())[0].details, /three@candidates\.test was not sent: the email provider refused it \(403\)/);
+});
+
+test('a failed invitation is shown with its reason, and is sent again with the same code', async () => {
+  received.length = 0;
+  answers = [[429, { name: 'daily_quota_exceeded', message: 'no' }]];
+  const { id, secretCode } = await invite('Failed', 'failed@candidates.test');
+  const assignment = async () => (await call('/candidates')).body.data.find((c: any) => c.id === id).assignment;
+  await until(async () => (await assignment()).invitation.state === 'NOT_SENT');
+  assert.match((await assignment()).invitation.problem, /daily email limit/);
+  assert.equal(received.length, 1, 'a used-up limit is not tried again at once');
+
+  const again = async (as = hr) => (await call('/candidates/send-again', { candidateIds: [id, id] }, as)).body;
+  const other = await call('/auth/register-company', { companyName: 'Other', adminName: 'O', adminEmail: 'o@other.test', password: PASSWORD }, '');
+  assert.deepEqual((await again(other.cookie)).data, { sending: 0, skipped: 1 }, 'another company cannot send it');
+  assert.deepEqual((await again()).data, { sending: 1, skipped: 0 });
+  await until(async () => (await assignment()).invitation.state === 'SENT');
+  assert.equal((await assignment()).invitation.problem, undefined);
+  assert.equal(received.length, 2);
+  assert.ok(received[1].body.html.includes(secretCode) && (await assignment()).secretCode === secretCode);
+
+  const entered = await call('/exam/authenticate', { secretCode }, '');
+  const sessionId = entered.body.data.session.id;
+  await call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true, consent: PROCTORING_CONSENT.version }, entered.cookie);
+  await call('/exam/start', { sessionId }, entered.cookie);
+  assert.deepEqual((await again()).data, { sending: 0, skipped: 1 }, 'not after the exam has started');
+});
+
+test('the reasons that staff can solve are given in words', async () => {
+  const refusals: [number, string, RegExp][] = [
+    [401, 'API key is invalid', /does not accept the API key/],
+    [403, 'The exams.test domain is not verified. Please, add and verify your domain', /not verified in Resend/],
+    [403, 'You can only send testing emails to your own email address (a@b.test)', /own address/],
+  ];
+  for (const [status, message, expected] of refusals) {
+    answers = [[status, { name: 'validation_error', message }]];
+    const { id } = await invite('Refused', 'refused@candidates.test');
+    const invitation = async () => (await call('/candidates')).body.data.find((c: any) => c.id === id).assignment.invitation;
+    await until(async () => (await invitation()).state === 'NOT_SENT');
+    assert.match((await invitation()).problem, expected);
+  }
 });
 
 test('nothing is sent to demo addresses', async () => {

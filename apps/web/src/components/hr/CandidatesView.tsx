@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Users,
   Plus,
@@ -32,6 +32,7 @@ interface CandidatesViewProps {
   onCreateCandidate: (cand: Partial<Candidate>) => Promise<void>;
   onImportCandidates: (candidates: NewCandidate[]) => Promise<ImportResult>;
   onAssignAssessment: (assessmentId: string, candidateIds: string[]) => Promise<void>;
+  onSendAgain: (candidateIds: string[]) => Promise<{ sending: number; skipped: number }>;
   onSelectCandidateReport: (candidateId: string) => void;
   onLaunchExamCode: (code: string) => void;
 }
@@ -50,6 +51,21 @@ const secondaryButton: React.CSSProperties = {
   cursor: 'pointer',
 };
 
+const InvitationState = ({ invitation }: { invitation: NonNullable<Candidate['assignment']>['invitation'] }) => {
+  if (!invitation) return null;
+  const { state, problem } = invitation;
+  if (state === 'NOT_SENT') {
+    return (
+      <div style={{ marginTop: 6, maxWidth: 240, fontSize: 14, color: 'var(--text-danger)' }}>
+        <strong>Not sent</strong>: {problem}
+      </div>
+    );
+  }
+  return (
+    <div style={{ marginTop: 6, fontSize: 14, color: 'var(--text-muted)' }}>{state === 'SENDING' ? 'Sending the email…' : 'Email sent'}</div>
+  );
+};
+
 export const CandidatesView: React.FC<CandidatesViewProps> = ({
   candidates,
   assessments,
@@ -57,6 +73,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
   onCreateCandidate,
   onImportCandidates,
   onAssignAssessment,
+  onSendAgain,
   onSelectCandidateReport,
   onLaunchExamCode,
 }) => {
@@ -67,6 +84,14 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [inviting, setInviting] = useState<Candidate[]>([]);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [sendingAgain, setSendingAgain] = useState(false);
+  const [againResult, setAgainResult] = useState<{ text: string; failed?: boolean } | null>(null);
+  // The marks in the list show how it ends.
+  useEffect(() => {
+    if (!againResult || againResult.failed) return;
+    const timer = setTimeout(() => setAgainResult(null), 8000);
+    return () => clearTimeout(timer);
+  }, [againResult]);
   const [chosenAssessmentId, setChosenAssessmentId] = useState('');
   // The list can load after this view opens.
   const selectedAssessmentId = chosenAssessmentId || assessments[0]?.id || '';
@@ -95,6 +120,23 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
   const invitable = filteredCandidates.filter(canInvite);
   // Only what is on the screen counts, so that nobody hidden by a search is invited by surprise.
   const chosen = invitable.filter((c) => ticked.has(c.id));
+
+  const notSent = filteredCandidates.filter((c) => c.status === 'INVITED' && c.assignment?.invitation?.state === 'NOT_SENT');
+
+  const sendAgain = async (people: Candidate[]) => {
+    setSendingAgain(true);
+    setAgainResult(null);
+    try {
+      const { sending, skipped } = await onSendAgain(people.map((c) => c.id));
+      setAgainResult({
+        text: `Sending ${sending} ${sending === 1 ? 'invitation' : 'invitations'} again.${skipped ? ` ${skipped} left out, because the email is already on its way or the exam has started.` : ''}`,
+      });
+    } catch (err: unknown) {
+      setAgainResult({ text: err instanceof Error ? err.message : 'The invitations could not be sent again. Please try again.', failed: true });
+    } finally {
+      setSendingAgain(false);
+    }
+  };
 
   const toggle = (id: string) =>
     setTicked((prev) => {
@@ -268,6 +310,28 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
         </div>
       )}
 
+      {/* Invitations that did not go out */}
+      {(notSent.length > 0 || againResult) && (
+        <div className="glass-panel" style={{ padding: '12px 20px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          {notSent.length > 0 && (
+            <>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, color: 'var(--text-danger)' }}>
+                <AlertTriangle size={16} />
+                {notSent.length === 1 ? '1 invitation email was not sent' : `${notSent.length} invitation emails were not sent`}
+              </span>
+              <button onClick={() => sendAgain(notSent.slice(0, FIRST_BATCH))} disabled={sendingAgain} style={secondaryButton}>
+                <Send size={14} /> Send {notSent.length > FIRST_BATCH ? `the first ${FIRST_BATCH}` : notSent.length === 1 ? 'it' : `all ${notSent.length}`} again
+              </button>
+            </>
+          )}
+          {againResult && (
+            <span role={againResult.failed ? 'alert' : 'status'} style={{ fontSize: 15, color: againResult.failed ? 'var(--text-danger)' : 'var(--text-secondary)' }}>
+              {againResult.text}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Candidate Table */}
       <div className="glass-panel" style={{ overflowX: 'auto' }}>
         <table className="list" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
@@ -433,6 +497,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     ) : (
                       <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Not assigned</span>
                     )}
+                    {cand.status === 'INVITED' && <InvitationState invitation={assignment?.invitation} />}
                   </td>
 
                   {/* Exam Result */}
@@ -502,25 +567,38 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           Report
                         </button>
                       ) : hasCode ? (
-                        <button
-                          onClick={() => onLaunchExamCode(assignment!.secretCode)}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: 6,
-                            background: 'var(--accent-fill)',
-                            border: 'none',
-                            color: 'var(--on-accent)',
-                            fontSize: 14,
-                            fontWeight: 600,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                        >
-                          <Play size={12} />
-                          Open exam
-                        </button>
+                        <>
+                          {cand.status === 'INVITED' && (
+                            <button
+                              onClick={() => sendAgain([cand])}
+                              disabled={sendingAgain || assignment?.invitation?.state === 'SENDING'}
+                              title="Email the invitation again"
+                              style={{ ...secondaryButton, padding: '6px 12px', borderRadius: 6, fontSize: 14, gap: 4 }}
+                            >
+                              <Send size={12} />
+                              Send again
+                            </button>
+                          )}
+                          <button
+                            onClick={() => onLaunchExamCode(assignment!.secretCode)}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: 6,
+                              background: 'var(--accent-fill)',
+                              border: 'none',
+                              color: 'var(--on-accent)',
+                              fontSize: 14,
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Play size={12} />
+                            Open exam
+                          </button>
+                        </>
                       ) : (
                         <button
                           onClick={() => openInvite([cand])}
@@ -749,7 +827,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   ✉️ Automated Dispatch Notification
                 </div>
                 <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
-                  {inviting.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The audit log shows whether it was sent. You can also copy the code from the candidate list.
+                  {inviting.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The candidate list shows whether it was sent. You can also copy the code from the candidate list.
                 </p>
                 {inviting.length > FREE_EMAILS_PER_DAY && (
                   <p role="alert" style={{ fontSize: 14, color: 'var(--text-warning)', marginTop: 8 }}>

@@ -111,6 +111,10 @@ export class Database {
         [
           this.assignments,
           (id, assignment) => {
+            // Emails wait in memory, so one that was waiting when the API stopped is lost.
+            if (assignment.invitation?.state === 'SENDING') {
+              assignment.invitation = { ...assignment.invitation, state: 'NOT_SENT', problem: 'the server restarted while it was being sent' };
+            }
             this.assignments.load(id, assignment);
             const candidate = currentAssignment.get(id);
             if (candidate) candidate.assignment = assignment;

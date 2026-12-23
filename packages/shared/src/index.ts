@@ -244,6 +244,8 @@ export interface AssessmentCandidate {
   sessionId?: string;
   totalScore?: number;
   integrityScore?: number;
+  /** What happened to the last email with this code. SENT means that the email provider accepted it. */
+  invitation?: { state: 'SENDING' | 'SENT' | 'NOT_SENT'; problem?: string; at: string };
 }
 
 export interface TestCaseResult {
