@@ -1,7 +1,7 @@
 # Technical Requirements Document
 
 ## 1. Architecture
-Next.js + TypeScript web application; TypeScript API; PostgreSQL/Prisma; Redis/BullMQ; isolated code-execution workers; separate proctoring service; S3-compatible object storage; transactional email provider.
+Next.js + TypeScript web application; TypeScript API; PostgreSQL; Redis/BullMQ; isolated code-execution workers; separate proctoring service; S3-compatible object storage; transactional email provider.
 
 ## 2. Services
 - Identity/Auth

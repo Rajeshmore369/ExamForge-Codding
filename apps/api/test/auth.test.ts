@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { ChildProcess, spawn } from 'node:child_process';
 import { after, before, test } from 'node:test';
+import { removeDatabases, testEnvironment } from './environment';
 
 const PORT = 4311;
 const BASE = `http://127.0.0.1:${PORT}/api/v1`;
@@ -33,6 +34,7 @@ before(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
     env: {
       ...process.env,
+      ...(await testEnvironment()),
       PORT: String(PORT),
       SEED_PASSWORD: PASSWORD,
       WEB_URL: 'http://localhost:3000',
@@ -47,7 +49,10 @@ before(async () => {
   }
   throw new Error('API did not start');
 });
-after(() => server.kill());
+after(async () => {
+  server.kill();
+  await removeDatabases();
+});
 
 test('wrong password, unknown email and missing password are refused', async () => {
   const wrong = await call('POST', '/auth/login', { email: HR, password: 'nope' });

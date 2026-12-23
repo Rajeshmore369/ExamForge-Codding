@@ -3,6 +3,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import { removeDatabases, testEnvironment } from './environment';
 
 // A stand-in for apps/runner, so these tests need no Docker.
 const PORT = 4312;
@@ -58,6 +59,7 @@ before(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
     env: {
       ...process.env,
+      ...(await testEnvironment()),
       PORT: String(PORT),
       SEED_PASSWORD: PASSWORD,
       RUNNER_TOKEN: 'shared-token',
@@ -73,8 +75,9 @@ before(async () => {
   await begin(cookie, sessionId);
   hr = (await call('/auth/login', { email: 'sarah.jenkins@nexuscloud.io', password: PASSWORD })).cookie;
 });
-after(() => {
+after(async () => {
   server.kill();
+  await removeDatabases();
   runner.close();
 });
 

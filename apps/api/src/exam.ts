@@ -33,9 +33,11 @@ function newAccessCode(): string {
 export function issueAssignment(candidate: Candidate, assessment: Assessment): AssessmentCandidate & { secretCode: string } {
   const previous = candidate.assignment;
   if (previous) {
-    if (previous.secretCode) db.assignments.delete(previous.secretCode);
     const session = sessionFor(previous);
-    if (session && session.state !== 'COMPLETED') session.state = 'CANCELLED';
+    if (session && session.state !== 'COMPLETED') {
+      session.state = 'CANCELLED';
+      db.examSessions.save(session.id);
+    }
   }
 
   const now = Date.now();
@@ -51,10 +53,10 @@ export function issueAssignment(candidate: Candidate, assessment: Assessment): A
     scheduledAt: new Date(now).toISOString(),
     expiresAt: new Date(now + INVITATION_DAYS * 86_400_000).toISOString(),
   };
-  db.assignments.set(assignment.secretCode, assignment);
   db.assignments.set(assignment.id, assignment);
   candidate.assignment = assignment;
   candidate.status = 'INVITED';
+  db.candidates.save(candidate.id);
   return assignment;
 }
 
@@ -89,12 +91,15 @@ export function finishIfExpired(session: ExamSession) {
 const endInBackground = (session: ExamSession) =>
   void endExam(session).catch((err) => console.error(`Could not finish exam ${session.id}:`, err));
 
-setInterval(() => {
-  for (const session of db.examSessions.values()) {
-    finishIfExpired(session);
-    if (session.state === 'EVALUATING') endInBackground(session);
-  }
-}, EXPIRY_CHECK_MS).unref();
+export const startExpiryCheck = () =>
+  setInterval(() => {
+    for (const session of db.examSessions.values()) {
+      finishIfExpired(session);
+      if (session.state === 'EVALUATING') endInBackground(session);
+    }
+    // Also saves work that no request was waiting for.
+    db.save().catch((err) => console.error('Changes could not be saved yet:', err.message));
+  }, EXPIRY_CHECK_MS).unref();
 
 // ---------------- Scoring ----------------
 export async function scoreAnswer(
@@ -126,6 +131,7 @@ export async function scoreAnswer(
 export function saveSubmission(session: ExamSession, submission: Submission) {
   session.submissions[submission.questionId] = submission;
   session.totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
+  db.examSessions.save(session.id);
 }
 
 // ---------------- Ending an exam ----------------
@@ -141,6 +147,7 @@ export function endExam(session: ExamSession): Promise<void> {
   if (session.state === 'IN_PROGRESS') {
     session.submittedAt = new Date(Math.min(Date.now(), Date.parse(session.expiresAt!))).toISOString();
     session.state = 'EVALUATING';
+    db.examSessions.save(session.id);
   }
   if (session.state !== 'EVALUATING') return Promise.resolve();
   const work = gradeDraftsAndFinish(session).finally(() => ending.delete(session.id));
@@ -173,6 +180,7 @@ async function gradeDraftsAndFinish(session: ExamSession) {
       // Unfinished edits must not cost the candidate an answer that already scored better.
       if (!earlier || submission.score > earlier.score) saveSubmission(session, { ...submission, autoSubmitted: true });
       delete session.drafts![question.id];
+      db.examSessions.save(session.id);
     } catch (err) {
       if (!(err instanceof RunnerUnavailableError)) throw err;
       // The regular check tries again. After the limit, the report says what was not graded.
@@ -200,6 +208,9 @@ function finishExam(session: ExamSession) {
   assignment.state = 'COMPLETED';
   assignment.totalScore = session.totalScore;
   assignment.integrityScore = trustScore;
+  db.examSessions.save(session.id);
+  db.candidates.save(candidate.id);
+  db.assignments.save(assignment.id);
 
   const maxScore = session.maxScore ?? 0;
   const finalScore = session.totalScore ?? 0;
@@ -244,8 +255,7 @@ function finishExam(session: ExamSession) {
   };
   db.candidateReports.set(candidate.id, report);
 
-  db.auditLogs.unshift({
-    id: `aud_${randomUUID()}`,
+  db.addAuditLog({
     companyId: candidate.companyId,
     userName: candidate.name,
     action: 'EXAM_SUBMITTED',

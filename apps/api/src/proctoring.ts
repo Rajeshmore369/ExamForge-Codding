@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
+import { db } from './db';
 import type {
   ExamSession,
+  Monitoring,
   MonitoringGapReason,
   ProctoringEventType,
   ProctoringSession,
@@ -112,9 +114,10 @@ export function recordEvent(session: ExamSession, input: z.infer<typeof proctori
   const left = (rule.maxPenalty ?? Infinity) - earlier * rule.penalty;
   proctoring.trustScore = Math.max(MIN_TRUST, proctoring.trustScore - Math.max(0, Math.min(rule.penalty, left)));
   if (rule.strike) proctoring.strikes++;
+  db.examSessions.save(session.id);
 
   if (proctoring.events.length < MAX_EVENTS) {
-    const hasRoom = proctoring.events.filter((e) => e.evidenceUrl).length < MAX_IMAGES;
+    const hasRoom = proctoring.events.filter((e) => e.evidenceUrl || e.hasEvidence).length < MAX_IMAGES;
     proctoring.events.push({
       id: `pe_${randomUUID()}`,
       proctoringSessionId: proctoring.id,
@@ -133,16 +136,12 @@ export function recordEvent(session: ExamSession, input: z.infer<typeof proctori
 }
 
 // ---------------- Monitored time ----------------
-type Beat = { at: number; problem?: MonitoringGapReason };
-const lastBeats = new Map<string, Beat>();
-
-const lastBeat = (session: ExamSession): Beat =>
-  lastBeats.get(session.id) ?? { at: Date.parse(session.startedAt!) };
+type Signal = NonNullable<Monitoring['lastSignal']>;
 
 /** Counts the time since the last heartbeat as monitored, or records it as a gap. */
-function advance(session: ExamSession, beat: Beat) {
+function advance(session: ExamSession, beat: Signal) {
   const { monitoring } = session.proctoringSession;
-  const previous = lastBeat(session);
+  const previous = monitoring.lastSignal ?? { at: Date.parse(session.startedAt!), problem: undefined };
   const elapsed = beat.at - previous.at;
   if (elapsed <= 0) return;
   const reason = elapsed > HEARTBEAT_LIMIT_MS ? 'NO_SIGNAL' : (beat.problem ?? previous.problem);
@@ -169,14 +168,15 @@ export function recordHeartbeat(session: ExamSession, input: z.infer<typeof hear
           : undefined;
   const beat = { at: Date.now(), problem };
   advance(session, beat);
-  lastBeats.set(session.id, beat);
+  session.proctoringSession.monitoring.lastSignal = beat;
+  db.examSessions.save(session.id);
 }
 
 export function closeMonitoring(session: ExamSession) {
   const { proctoringSession: proctoring } = session;
   const endedAt = Date.parse(session.submittedAt!);
   advance(session, { at: endedAt });
-  lastBeats.delete(session.id);
+  delete proctoring.monitoring.lastSignal;
   proctoring.endedAt = session.submittedAt;
   const total = (endedAt - Date.parse(session.startedAt!)) / 1000;
   const { monitoring } = proctoring;

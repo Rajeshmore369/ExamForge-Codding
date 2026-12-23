@@ -1,7 +1,8 @@
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { isProduction } from './env';
 import { hashPasswordSync } from './password';
 import { SEED_SOLUTIONS } from './seedSolutions';
+import { Store, Table } from './store';
 import {
   Company,
   User,
@@ -19,49 +20,185 @@ import {
   CandidateReport,
 } from '@platform/shared';
 
-/** Password for the demo staff accounts. Without one in production, those accounts cannot sign in. */
-function demoPasswordHash(): string | undefined {
-  let password = process.env.SEED_PASSWORD;
-  if (!password && !isProduction) {
-    password = randomBytes(12).toString('base64url');
-    console.log(`\n🔑 Demo staff password for this run: ${password}\n   Set SEED_PASSWORD in .env to choose your own.\n`);
-  }
-  return password ? hashPasswordSync(password) : undefined;
+const DEMO_USER_IDS = ['usr_1', 'usr_2'];
+
+export interface Login {
+  kind: 'staff' | 'exam';
+  subjectId: string;
+  expiresAt: number;
 }
 
-const DEMO_PASSWORD_HASH = demoPasswordHash();
-
-export class MemoryDatabase {
-  companies: Map<string, Company> = new Map();
-  users: Map<string, User> = new Map();
+export class Database {
+  companies = new Table<Company>('companies');
+  users = new Table<User>('users');
   // Kept apart from users so a hash can never be returned with a user record.
-  passwordHashes: Map<string, string> = new Map();
-  jobs: Map<string, Job> = new Map();
-  candidates: Map<string, Candidate> = new Map();
-  assessments: Map<string, Assessment> = new Map();
-  questions: Map<string, Question> = new Map();
-  assignments: Map<string, AssessmentCandidate> = new Map();
-  examSessions: Map<string, ExamSession> = new Map();
-  auditLogs: AuditLog[] = [];
-  candidateReports: Map<string, CandidateReport> = new Map();
+  passwordHashes = new Table<{ hash: string }>('password_hashes');
+  jobs = new Table<Job>('jobs');
+  assessments = new Table<Assessment>('assessments');
+  candidates = new Table<Candidate>('candidates', ({ assignment, ...candidate }) => ({
+    ...candidate,
+    assignmentId: assignment?.id,
+  }));
+  assignments = new Table<AssessmentCandidate>('assignments');
+  examSessions = new Table<ExamSession>('exam_sessions', (session) => ({
+    ...session,
+    proctoringSession: { ...session.proctoringSession, events: undefined },
+  }));
+  candidateReports = new Table<CandidateReport>('candidate_reports', (report) => ({
+    jobId: report.job?.id,
+    assessmentId: report.assessment.id,
+    assignmentId: report.assignment.id,
+    sessionId: report.session.id,
+    summary: report.summary,
+    decision: report.decision,
+  }));
+  auditLogs = new Table<AuditLog>('audit_logs');
+  logins = new Table<Login>('logins');
 
-  constructor() {
-    this.seed();
+  private store = new Store(
+    [
+      this.companies,
+      this.users,
+      this.passwordHashes,
+      this.jobs,
+      this.assessments,
+      this.candidates,
+      this.assignments,
+      this.examSessions,
+      this.candidateReports,
+      this.auditLogs,
+      this.logins,
+    ],
+    this.examSessions,
+  );
+
+  /** Loads everything from PostgreSQL. Without DATABASE_URL, data is kept in memory only. */
+  async open() {
+    const url = process.env.DATABASE_URL;
+    if (!url && isProduction) throw new Error('DATABASE_URL is required in production');
+    if (!url) console.warn('\n⚠️  DATABASE_URL is not set. All data is lost when the API stops.\n');
+    const hasData = url ? await this.load(url) : false;
+
+    if (!hasData && (!isProduction || process.env.SEED_PASSWORD)) {
+      this.seed();
+      this.setDemoPassword();
+    } else if (hasData && !isProduction && process.env.SEED_PASSWORD) {
+      this.setDemoPassword();
+    }
+    await this.save();
+  }
+
+  private load(url: string): Promise<boolean> {
+    const plain = <T>(table: Table<T>) => [table, (id: string, data: T) => table.load(id, data)] as const;
+    const currentAssignment = new Map<string, Candidate>();
+    return this.store.open(
+      url,
+      new Map<Table<any>, (id: string, data: any) => void>([
+        plain(this.companies),
+        plain(this.users),
+        plain(this.passwordHashes),
+        plain(this.jobs),
+        plain(this.assessments),
+        plain(this.auditLogs),
+        plain(this.logins),
+        [
+          this.candidates,
+          (id, { assignmentId, ...candidate }) => {
+            this.candidates.load(id, candidate);
+            if (assignmentId) currentAssignment.set(assignmentId, candidate);
+          },
+        ],
+        [
+          this.assignments,
+          (id, assignment) => {
+            this.assignments.load(id, assignment);
+            const candidate = currentAssignment.get(id);
+            if (candidate) candidate.assignment = assignment;
+          },
+        ],
+        [
+          this.examSessions,
+          (id, session) => {
+            session.proctoringSession.events = [];
+            this.examSessions.load(id, session);
+          },
+        ],
+        [
+          this.candidateReports,
+          (id, { jobId, assessmentId, assignmentId, sessionId, summary, decision }) =>
+            this.candidateReports.load(id, {
+              candidate: this.candidates.get(id)!,
+              job: this.jobs.get(jobId),
+              assessment: this.assessments.get(assessmentId)!,
+              assignment: this.assignments.get(assignmentId)!,
+              session: this.examSessions.get(sessionId)!,
+              summary,
+              decision,
+            }),
+        ],
+      ]),
+    );
+  }
+
+  /** Writes all changes so far. Every request that changes something waits for this before it is answered. */
+  save = () => this.store.save();
+  close = () => this.store.close();
+
+  /** The exam session with the camera pictures, for staff only. */
+  async withEvidence(session: ExamSession): Promise<ExamSession> {
+    const events = await this.store.eventsWithEvidence(session);
+    return { ...session, proctoringSession: { ...session.proctoringSession, events } };
+  }
+
+  /** A code works only while it belongs to the candidate's latest invitation. */
+  assignmentByCode(code: string): AssessmentCandidate | undefined {
+    for (const assignment of this.assignments.values()) {
+      if (assignment.secretCode === code) {
+        return this.candidates.get(assignment.candidateId)?.assignment === assignment ? assignment : undefined;
+      }
+    }
+    return undefined;
+  }
+
+  addAuditLog(entry: Omit<AuditLog, 'id'>) {
+    const id = `aud_${randomUUID()}`;
+    this.auditLogs.set(id, { id, ...entry });
   }
 
   public reset() {
-    this.companies.clear();
-    this.users.clear();
-    this.passwordHashes.clear();
-    this.jobs.clear();
-    this.candidates.clear();
-    this.assessments.clear();
-    this.questions.clear();
-    this.assignments.clear();
-    this.examSessions.clear();
-    this.auditLogs = [];
-    this.candidateReports.clear();
+    this.store.replaceEverything();
+    const hashes = new Map(this.passwordHashes);
+    for (const table of [
+      this.companies,
+      this.users,
+      this.passwordHashes,
+      this.jobs,
+      this.assessments,
+      this.candidates,
+      this.assignments,
+      this.examSessions,
+      this.candidateReports,
+      this.auditLogs,
+    ]) {
+      table.clear();
+      table.changed.clear();
+      table.removed.clear();
+    }
     this.seed();
+    for (const id of DEMO_USER_IDS) if (hashes.has(id)) this.passwordHashes.set(id, hashes.get(id)!);
+  }
+
+  /** Password for the demo staff accounts: SEED_PASSWORD, or a random one that is printed once. */
+  private setDemoPassword() {
+    let password = process.env.SEED_PASSWORD;
+    if (!password) {
+      password = randomBytes(12).toString('base64url');
+      console.log(
+        `\n🔑 Demo staff password: ${password}\n   It is shown only now. Set SEED_PASSWORD in .env to choose your own.\n`,
+      );
+    }
+    const hash = hashPasswordSync(password);
+    for (const id of DEMO_USER_IDS) if (this.users.has(id)) this.passwordHashes.set(id, { hash });
   }
 
   private seed() {
@@ -99,10 +236,7 @@ export class MemoryDatabase {
         updatedAt: now,
       },
     ];
-    users.forEach((u) => {
-      this.users.set(u.id, u);
-      if (DEMO_PASSWORD_HASH) this.passwordHashes.set(u.id, DEMO_PASSWORD_HASH);
-    });
+    users.forEach((u) => this.users.set(u.id, u));
 
     // 3. Jobs
     const jobs: Job[] = [
@@ -376,8 +510,6 @@ Explanation:
       ],
     };
 
-    [q1, q2, q3].forEach((q) => this.questions.set(q.id, q));
-
     // 5. Assessments
     const asm1: Assessment = {
       id: 'asm_1',
@@ -489,7 +621,6 @@ Explanation:
         totalScore: c.id === 'cand_3' ? 100 : c.id === 'cand_4' ? 65 : undefined,
         integrityScore: c.id === 'cand_3' ? 98 : c.id === 'cand_4' ? 58 : undefined,
       };
-      this.assignments.set(c.secretCode, assignment);
       this.assignments.set(assignment.id, assignment);
 
       const candidate: Candidate = {
@@ -513,7 +644,7 @@ Explanation:
     this.seedCompletedCandidateElena(now, asm1, q1, q2, q3);
 
     // 8. Audit logs
-    this.auditLogs.push(
+    const logs: AuditLog[] = [
       {
         id: 'aud_1',
         companyId: company.id,
@@ -544,7 +675,8 @@ Explanation:
         details: 'Submitted exam with score 100/100 and clean proctoring log',
         createdAt: new Date(Date.now() - 3600000 * 3).toISOString(),
       },
-    );
+    ];
+    logs.forEach((log) => this.auditLogs.set(log.id, log));
   }
 
   private seedCompletedCandidateLiam(
@@ -902,4 +1034,4 @@ function solution(capacity, ops) {
   }
 }
 
-export const db = new MemoryDatabase();
+export const db = new Database();

@@ -215,6 +215,7 @@ export interface ProctoringEvent {
   type: ProctoringEventType;
   severity: Severity;
   evidenceUrl?: string;
+  hasEvidence?: boolean; // A picture is stored and is sent with the report
   metadata?: Record<string, unknown>;
   occurredAt: string;
 }
@@ -230,6 +231,7 @@ export type MonitoringGapReason =
 export interface Monitoring {
   monitoredSeconds: number;
   coveragePercent?: number; // Set when the exam ends
+  lastSignal?: { at: number; problem?: MonitoringGapReason };
   gaps: { from: string; to: string; reason: MonitoringGapReason }[];
 }
 

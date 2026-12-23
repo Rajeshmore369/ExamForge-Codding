@@ -1,5 +1,6 @@
 import { demoResetEnabled, webOrigin } from './env';
 import { randomUUID } from 'crypto';
+import { once } from 'events';
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -32,6 +33,7 @@ import {
   saveSubmission,
   scoreAnswer,
   sessionFor,
+  startExpiryCheck,
 } from './exam';
 import {
   heartbeatSchema,
@@ -52,6 +54,11 @@ import {
 } from '@platform/shared';
 
 const app = express();
+let ready = false;
+app.use((_req, res, next) => {
+  if (ready) return next();
+  res.status(503).json({ error: { code: 'STARTING', message: 'The service is starting. Please try again in a moment.' } });
+});
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(
   cors({
@@ -61,6 +68,24 @@ app.use(
 );
 app.use(requireTrustedOrigin);
 app.use(express.json({ limit: '2mb' }));
+
+// A change is saved before it is confirmed. If it cannot be saved, nobody is told that it was.
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const send = res.json.bind(res);
+  res.json = (body) => {
+    db.save().then(
+      () => send(body),
+      (err) => {
+        console.error('Changes could not be saved:', err);
+        res.status(503);
+        send({ error: { code: 'STORAGE_UNAVAILABLE', message: 'This could not be saved right now. Please try again.' } });
+      },
+    );
+    return res;
+  };
+  next();
+});
 
 const MINUTE = 60_000;
 const loginByAccount = new AttemptLimiter(10, 15 * MINUTE);
@@ -84,7 +109,7 @@ function owned<T extends { companyId: string }>(res: Response, map: Map<string, 
   return record?.companyId === staffOf(res).company.id ? record : undefined;
 }
 
-function ownedList<T extends { companyId: string }>(res: Response, map: Map<string, T>): T[] {
+function ownedList<T extends { companyId?: string }>(res: Response, map: Map<string, T>): T[] {
   return Array.from(map.values()).filter((record) => record.companyId === staffOf(res).company.id);
 }
 
@@ -137,7 +162,7 @@ app.post('/api/v1/auth/login', async (req: Request, res: Response) => {
   if (!loginByIp.take(ip) || !loginByAccount.take(accountKey)) return tooManyAttempts(res);
 
   const user = Array.from(db.users.values()).find((u) => u.email.toLowerCase() === email);
-  const valid = await verifyPassword(password, user && db.passwordHashes.get(user.id));
+  const valid = await verifyPassword(password, user && db.passwordHashes.get(user.id)?.hash);
   const company = db.companies.get(user?.companyId ?? '');
   if (!valid || !user || !company) {
     return res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Incorrect email or password' } });
@@ -188,7 +213,7 @@ app.post('/api/v1/auth/register-company', async (req: Request, res: Response) =>
   };
   db.companies.set(company.id, company);
   db.users.set(user.id, user);
-  db.passwordHashes.set(user.id, passwordHash);
+  db.passwordHashes.set(user.id, { hash: passwordHash });
 
   startStaffSession(req, res, user.id);
   res.status(201).json({ data: { user, company, demoResetEnabled } });
@@ -282,8 +307,7 @@ app.post('/api/v1/jobs', (req: Request, res: Response) => {
   };
   db.jobs.set(newJob.id, newJob);
 
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
+  db.addAuditLog({
     companyId: staffOf(res).company.id,
     userName: staffOf(res).user.name,
     action: 'CREATED_JOB',
@@ -311,6 +335,7 @@ app.patch('/api/v1/jobs/:id', (req: Request, res: Response) => {
   const input = jobPatchSchema.safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
   Object.assign(job, input.data, { updatedAt: new Date().toISOString() });
+  db.jobs.save(job.id);
   res.json({ data: job });
 });
 
@@ -354,8 +379,7 @@ app.post('/api/v1/candidates', (req: Request, res: Response) => {
   };
   db.candidates.set(candidate.id, candidate);
 
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
+  db.addAuditLog({
     companyId: staffOf(res).company.id,
     userName: staffOf(res).user.name,
     action: 'ADDED_CANDIDATE',
@@ -414,6 +438,7 @@ app.patch('/api/v1/candidates/:id', (req: Request, res: Response) => {
   const input = candidatePatchSchema.safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
   Object.assign(cand, input.data, { updatedAt: new Date().toISOString() });
+  db.candidates.save(cand.id);
   res.json({ data: cand });
 });
 
@@ -462,8 +487,7 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
   };
   db.assessments.set(assessment.id, assessment);
 
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
+  db.addAuditLog({
     companyId: staffOf(res).company.id,
     userName: staffOf(res).user.name,
     action: 'CREATED_ASSESSMENT',
@@ -514,8 +538,8 @@ app.post('/api/v1/assessments/:id/questions', (req: Request, res: Response) => {
     createdAt: now,
   };
 
-  db.questions.set(question.id, question);
   asm.questions.push(question);
+  db.assessments.save(asm.id);
 
   res.status(201).json({ data: question });
 });
@@ -527,13 +551,9 @@ app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: 
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
 
   asm.questions = asm.questions.filter((q) => q.id !== qId);
-  // The question may still be used elsewhere, including by another company.
-  if (!Array.from(db.assessments.values()).some((a) => a.questions.some((q) => q.id === qId))) {
-    db.questions.delete(qId);
-  }
+  db.assessments.save(asm.id);
 
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
+  db.addAuditLog({
     companyId: staffOf(res).company.id,
     userName: staffOf(res).user.name,
     action: 'REMOVED_QUESTION',
@@ -574,8 +594,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     }).catch(console.error);
   }
 
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
+  db.addAuditLog({
     companyId: staffOf(res).company.id,
     userName: staffOf(res).user.name,
     action: 'ASSIGNED_ASSESSMENT',
@@ -602,9 +621,8 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
   const ip = req.ip ?? 'unknown';
   if (!examCodeByIp.take(ip)) return tooManyAttempts(res);
   const code = secretCode.trim().toUpperCase();
-  const assignment = db.assignments.get(code);
-  // Compared with the code itself because the map is also keyed by assignment ID.
-  if (!assignment || assignment.secretCode !== code) {
+  const assignment = db.assignmentByCode(code);
+  if (!assignment) {
     return res.status(404).json({ error: { code: 'INVALID_CODE', message: 'Secret exam code not found or expired.' } });
   }
 
@@ -687,6 +705,7 @@ app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Respon
   };
   // Coming back to a running exam must not take it out of progress.
   if (session.state !== 'IN_PROGRESS') session.state = 'READY';
+  db.examSessions.save(session.id);
 
   res.json({ data: candidateSession(session) });
 });
@@ -703,11 +722,18 @@ app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response)
     session.startedAt = new Date(now).toISOString();
     session.expiresAt = new Date(now + session.durationMinutes * 60_000).toISOString();
     session.proctoringSession.startedAt = session.startedAt;
+    db.examSessions.save(session.id);
 
     const candidate = db.candidates.get(session.candidateId);
-    if (candidate) candidate.status = 'IN_PROGRESS';
+    if (candidate) {
+      candidate.status = 'IN_PROGRESS';
+      db.candidates.save(candidate.id);
+    }
     const assignment = db.assignments.get(session.assignmentId);
-    if (assignment) assignment.state = 'IN_PROGRESS';
+    if (assignment) {
+      assignment.state = 'IN_PROGRESS';
+      db.assignments.save(assignment.id);
+    }
   } else if (session.state === 'AUTHENTICATING') {
     return res.status(409).json({ error: { code: 'PRECHECK_REQUIRED', message: 'Complete the device check first' } });
   } else if (!isRunning(session)) {
@@ -813,6 +839,7 @@ app.post('/api/v1/exam/:sessionId/draft', requireExamSession, requireRunningExam
   }
   const savedAt = new Date().toISOString();
   session.drafts = { ...session.drafts, [questionId]: { language, sourceCode, savedAt } };
+  db.examSessions.save(session.id);
   res.json({ data: { savedAt } });
 });
 
@@ -851,22 +878,22 @@ app.post('/api/v1/proctoring/:sessionId/heartbeat', requireExamSession, requireR
   res.json({ data: proctoringStatus(session) });
 });
 
-app.get('/api/v1/proctoring/:sessionId/timeline', requireStaff, (req: Request, res: Response) => {
+app.get('/api/v1/proctoring/:sessionId/timeline', requireStaff, async (req: Request, res: Response) => {
   const session = db.examSessions.get(getParam(req.params.sessionId));
   if (!session || !owned(res, db.candidates, session.candidateId)) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
   }
-  res.json({ data: session.proctoringSession });
+  res.json({ data: (await db.withEvidence(session)).proctoringSession });
 });
 
 // A report exists only once the candidate has submitted an exam.
-app.get('/api/v1/reports/candidates/:id', (req: Request, res: Response) => {
+app.get('/api/v1/reports/candidates/:id', async (req: Request, res: Response) => {
   const candidate = owned(res, db.candidates, req.params.id);
   const report = candidate && db.candidateReports.get(candidate.id);
   if (!report) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No exam report for this candidate yet' } });
   }
-  res.json({ data: report });
+  res.json({ data: { ...report, session: await db.withEvidence(report.session) } });
 });
 
 const decisionSchema = z.object({
@@ -893,6 +920,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     updatedBy: user.name,
     updatedAt: new Date().toISOString(),
   };
+  db.candidateReports.save(candId);
 
   // Update candidate status and dispatch automated candidate notification emails
   if (status === 'RE_EXAM_REQUESTED') {
@@ -910,8 +938,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       notes,
     }).catch(console.error);
 
-    db.auditLogs.unshift({
-      id: `aud_${Date.now()}_mail`,
+    db.addAuditLog({
       companyId: company.id,
       userName: 'Email Automation Service',
       action: 'RE_EXAM_EMAIL_DISPATCHED',
@@ -922,6 +949,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     });
   } else if (status === 'REJECTED') {
     cand.status = 'REJECTED';
+    db.candidates.save(cand.id);
 
     // Dispatch automated rejection notice email
     EmailService.sendRejectionNotice({
@@ -932,8 +960,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       notes,
     }).catch(console.error);
 
-    db.auditLogs.unshift({
-      id: `aud_${Date.now()}_mail`,
+    db.addAuditLog({
       companyId: company.id,
       userName: 'Email Automation Service',
       action: 'REJECTION_EMAIL_DISPATCHED',
@@ -944,6 +971,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     });
   } else if (status === 'SHORTLISTED') {
     cand.status = 'HIRED';
+    db.candidates.save(cand.id);
 
     // Dispatch automated shortlist congratulations email
     EmailService.sendShortlistNotice({
@@ -954,8 +982,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       notes,
     }).catch(console.error);
 
-    db.auditLogs.unshift({
-      id: `aud_${Date.now()}_mail`,
+    db.addAuditLog({
       companyId: company.id,
       userName: 'Email Automation Service',
       action: 'SHORTLIST_EMAIL_DISPATCHED',
@@ -966,8 +993,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     });
   }
 
-  db.auditLogs.unshift({
-    id: `aud_${Date.now()}`,
+  db.addAuditLog({
     companyId: company.id,
     userName: user.name,
     action: 'DECISION_UPDATED',
@@ -981,7 +1007,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
 });
 
 app.get('/api/v1/audit-logs', managers, (_req: Request, res: Response) => {
-  res.json({ data: db.auditLogs.filter((log) => log.companyId === staffOf(res).company.id) });
+  res.json({ data: ownedList(res, db.auditLogs).reverse() }); // Newest first
 });
 
 // Reset Demo Data endpoint
@@ -1017,10 +1043,36 @@ app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
 app.use((_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }));
 
 const port = Number(process.env.PORT ?? 4000);
-app.listen(port, () => {
+
+async function start() {
+  // The port comes first. A second copy started by mistake then fails here, before it takes over the database.
+  const server = app.listen(port);
+  await once(server, 'listening');
+  await db.open();
+  startExpiryCheck();
+  ready = true;
   console.log(`\n======================================================`);
   console.log(`🚀 Recruitment Platform API live at http://localhost:${port}`);
   console.log(`   - Health check: http://localhost:${port}/health`);
   console.log(`   - API surface:  http://localhost:${port}/api/v1`);
   console.log(`======================================================\n`);
+
+  const stop = () => {
+    server.close();
+    server.closeAllConnections();
+    db.close().then(
+      () => process.exit(0),
+      (err) => {
+        console.error('The last changes could not be saved:', err);
+        process.exit(1);
+      },
+    );
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+}
+
+start().catch((err) => {
+  console.error('The API could not start:', err.message || err);
+  process.exit(1);
 });
