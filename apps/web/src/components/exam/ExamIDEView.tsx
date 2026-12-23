@@ -18,8 +18,12 @@ import {
   ExamSession,
   Assessment,
   CodeExecutionResponse,
+  isMcq,
   MAX_STRIKES,
 } from '@platform/shared';
+import { QuestionText } from '../QuestionText';
+import { McqAnswerPanel } from './McqAnswerPanel';
+import { useChoices } from './useChoices';
 import { ExamLanguage, useDrafts } from './useDrafts';
 import { useProctoring } from './useProctoring';
 
@@ -60,7 +64,10 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const [runResult, setRunResult] = useState<CodeExecutionResponse | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [questionScores, setQuestionScores] = useState<Record<string, number>>(() =>
-    Object.fromEntries(Object.values(session.submissions).map((s) => [s.questionId, s.score])),
+    // The server gives no score for multiple choice.
+    Object.fromEntries(
+      Object.values(session.submissions).filter((s) => !s.selectedOptionIds).map((s) => [s.questionId, s.score]),
+    ),
   );
 
   const [autoSubmitCountdown, setAutoSubmitCountdown] = useState(3);
@@ -79,21 +86,40 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Code comes back after a reload: the last saved draft, or else the last submitted answer.
-  const drafts = useDrafts(session.id, assessment.questions, { ...session.submissions, ...session.drafts });
+  const [submittedCode] = useState(() =>
+    Object.fromEntries(Object.entries(session.submissions).filter(([, s]) => !s.selectedOptionIds)),
+  );
+  const drafts = useDrafts(session.id, assessment.questions, { ...submittedCode, ...session.drafts });
+  const choices = useChoices(session.id, session.submissions);
   const language = drafts.languageOf(currentQuestion.id);
   const currentCode = drafts.codeOf(currentQuestion);
 
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
   const finishStarted = useRef(false);
-  const { save: saveDrafts } = drafts;
+  const { save: saveCode } = drafts;
+  const { save: saveChoices } = choices;
+  const saveAnswers = useCallback(async () => {
+    await Promise.all([saveCode(), saveChoices()]);
+  }, [saveCode, saveChoices]);
+
+  const isAnswered = (q: Assessment['questions'][number]) =>
+    isMcq(q) ? choices.chosenOf(q.id).length > 0 : questionScores[q.id] !== undefined;
+  const unansweredMcqs = assessment.questions.filter((q) => isMcq(q) && !isAnswered(q)).length;
+
+  const goToQuestion = (index: number) => {
+    setCurrentQIndex(index);
+    setSelectedTestCaseIndex(0);
+    setRunResult(null);
+    setRunError(null);
+  };
 
   const proctoring = useProctoring({
     sessionId: session.id,
     initial: session.proctoringSession,
     videoRef,
     editorRef,
-    beforeReport: saveDrafts,
+    beforeReport: saveAnswers,
     onOver: () => void finish(),
   });
   const { strikes, trustScore, telemetry, endedByStrikes, stop: stopProctoring } = proctoring;
@@ -106,13 +132,13 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
     setFinishError(null);
     stopProctoring();
     try {
-      await saveDrafts();
+      await saveAnswers();
       await onFinishExam();
     } catch (err: unknown) {
       finishStarted.current = false;
       setFinishError(err instanceof Error ? err.message : 'The exam could not be submitted.');
     }
-  }, [onFinishExam, saveDrafts, stopProctoring]);
+  }, [onFinishExam, saveAnswers, stopProctoring]);
 
   // Optional Fullscreen Toggle Helper
   const toggleFullscreen = useCallback(() => {
@@ -157,14 +183,14 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
       const left = secondsLeft();
       setSecondsRemaining(left);
       // The server accepts nothing after the deadline, so the last changes are saved just before it.
-      if (left > 0 && left <= 2) void saveDrafts();
+      if (left > 0 && left <= 2) void saveAnswers();
       if (left === 0) {
         clearInterval(timer);
         void finish();
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [endedByStrikes, finish, saveDrafts, secondsLeft]);
+  }, [endedByStrikes, finish, saveAnswers, secondsLeft]);
 
   const handleRun = async () => {
     setRunningCode(true);
@@ -238,26 +264,27 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         }}
       >
         {/* Left: Assessment title & Question pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span style={{ fontWeight: 700, fontSize: 14, color: '#f1f5f9' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, minWidth: 0, marginRight: 14 }}>
+          <span
+            title={assessment.title}
+            style={{ fontWeight: 700, fontSize: 14, color: '#f1f5f9', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
             {assessment.title}
           </span>
 
           <div style={{ height: 16, width: 1, background: '#1e293b' }} />
 
           {/* Question Tabs */}
-          <div style={{ display: 'flex', gap: 4 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
             {assessment.questions.map((q, idx) => {
               const isActive = currentQIndex === idx;
-              const hasScore = questionScores[q.id] !== undefined;
+              const hasScore = isAnswered(q);
               return (
                 <button
                   key={q.id}
-                  onClick={() => {
-                    setCurrentQIndex(idx);
-                    setRunResult(null);
-                    setRunError(null);
-                  }}
+                  onClick={() => goToQuestion(idx)}
+                  aria-current={isActive}
+                  title={`${isMcq(q) ? 'Multiple choice' : 'Coding'}, ${hasScore ? 'answered' : 'not answered yet'}`}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -285,7 +312,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         </div>
 
         {/* Right: Strike Indicator, Proctoring Status, Timer, Submit */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           {/* Warning Strikes Indicator */}
           <div
             title={`${strikes} of ${MAX_STRIKES} warnings. The exam ends at ${MAX_STRIKES}.`}
@@ -471,20 +498,17 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                 {currentQuestion.marks} Marks
               </span>
             </div>
-            <h2 style={{ fontSize: 16, fontWeight: 700, color: '#f1f5f9' }}>{currentQuestion.title}</h2>
+            <h2 style={{ fontSize: 16, fontWeight: 700, color: '#f1f5f9' }}>
+              {/* The title of a multiple choice question is for staff and can give the answer away. */}
+              {isMcq(currentQuestion) ? `Question ${currentQIndex + 1}` : currentQuestion.title}
+            </h2>
           </div>
 
           {/* Description */}
           <div style={{ fontSize: 13, color: '#94a3b8', lineHeight: 1.6, marginBottom: 16 }}>
-            <pre
-              style={{
-                whiteSpace: 'pre-wrap',
-                fontFamily: 'inherit',
-                color: '#cbd5e1',
-              }}
-            >
-              {currentQuestion.description}
-            </pre>
+            <div style={{ color: '#cbd5e1' }}>
+              <QuestionText text={currentQuestion.description} />
+            </div>
           </div>
 
           {/* Constraints */}
@@ -507,6 +531,31 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
           )}
 
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 12 }}>
+            {[
+              { label: 'Previous', to: currentQIndex - 1 },
+              { label: 'Next question', to: currentQIndex + 1 },
+            ].map(({ label, to }) => (
+              <button
+                key={label}
+                onClick={() => goToQuestion(to)}
+                disabled={!assessment.questions[to]}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: 6,
+                  background: '#1e293b',
+                  border: '1px solid #334155',
+                  color: '#f1f5f9',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: assessment.questions[to] ? 'pointer' : 'default',
+                  opacity: assessment.questions[to] ? 1 : 0.4,
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Right Pane: Code Editor & Execution Console */}
@@ -579,6 +628,15 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </div>
           </div>
 
+          {isMcq(currentQuestion) ? (
+            <McqAnswerPanel
+              question={currentQuestion}
+              chosen={choices.chosenOf(currentQuestion.id)}
+              unsaved={choices.unsaved}
+              onChoose={(optionIds) => choices.choose(currentQuestion.id, optionIds)}
+            />
+          ) : (
+          <>
           {/* Editor Sub-Header */}
           <div
             style={{
@@ -911,6 +969,8 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               )}
             </div>
           </div>
+          </>
+          )}
         </div>
       </div>
 
@@ -1029,7 +1089,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             </h1>
 
             <p style={{ fontSize: 13, color: '#94a3b8', marginBottom: 16, lineHeight: 1.5 }}>
-              The maximum of <strong>5 proctoring violations</strong> has been reached, so this assessment has ended. The code you saved and submitted has been sent to the hiring team.
+              The maximum of <strong>5 proctoring violations</strong> has been reached, so this assessment has ended. The answers you saved have been sent to the hiring team.
             </p>
 
             <div
@@ -1105,6 +1165,11 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               Finalize & Submit Assessment?
             </h3>
             <p style={{ fontSize: 13, color: '#94a3b8', marginBottom: 20 }}>
+              {unansweredMcqs > 0 && (
+                <strong style={{ color: '#fbbf24' }}>
+                  {unansweredMcqs} multiple choice {unansweredMcqs === 1 ? 'question has' : 'questions have'} no answer yet.{' '}
+                </strong>
+              )}
               You cannot come back after this. Code you have not submitted yet will be graded as it is now. Your camera and microphone will be turned off.
             </p>
 
@@ -1122,7 +1187,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                Continue Coding
+                Go Back
               </button>
               <button
                 onClick={handleManualFinish}
@@ -1152,7 +1217,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
           {finishError ? (
             <>
               <p>{finishError}</p>
-              <p style={{ color: '#94a3b8', fontSize: 13 }}>Your saved code is safe. Check your connection and try again.</p>
+              <p style={{ color: '#94a3b8', fontSize: 13 }}>Your saved answers are safe. Check your connection and try again.</p>
               <button
                 onClick={() => void finish()}
                 style={{ padding: '8px 16px', borderRadius: 6, background: '#2563eb', border: 'none', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
@@ -1161,7 +1226,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               </button>
             </>
           ) : (
-            <p>Submitting your exam and grading your code...</p>
+            <p>Submitting your exam and grading your answers...</p>
           )}
         </div>
       )}

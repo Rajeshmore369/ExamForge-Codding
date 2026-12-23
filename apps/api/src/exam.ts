@@ -130,10 +130,38 @@ export async function scoreAnswer(
   };
 }
 
+const sumScores = (submissions: Submission[]) => submissions.reduce((acc, sub) => acc + sub.score, 0);
+
 export function saveSubmission(session: ExamSession, submission: Submission) {
   session.submissions[submission.questionId] = submission;
-  session.totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
+  session.totalScore = sumScores(Object.values(session.submissions));
   db.examSessions.save(session.id);
+}
+
+/** Saves the chosen options in place of the earlier ones. All correct options and no others give the marks. */
+export function saveChoice(session: ExamSession, question: Question, optionIds: string[]) {
+  if (!optionIds.length) {
+    delete session.submissions[question.id];
+    session.totalScore = sumScores(Object.values(session.submissions));
+    db.examSessions.save(session.id);
+    return;
+  }
+  const correct = question.correctOptionIds ?? [];
+  const right = correct.length === optionIds.length && correct.every((id) => optionIds.includes(id));
+  saveSubmission(session, {
+    id: `sub_${randomUUID()}`,
+    sessionId: session.id,
+    questionId: question.id,
+    language: '',
+    sourceCode: '',
+    selectedOptionIds: optionIds,
+    status: right ? 'ACCEPTED' : 'WRONG_ANSWER',
+    score: right ? question.marks : 0,
+    executionMs: 0,
+    memoryMb: 0,
+    testCaseResults: [],
+    createdAt: new Date().toISOString(),
+  });
 }
 
 // ---------------- Ending an exam ----------------
@@ -299,10 +327,20 @@ const hideTest = (result: TestCaseResult): TestCaseResult =>
       }
     : result;
 
+const isChoice = (submission: Submission) => submission.selectedOptionIds !== undefined;
+
 export const candidateSubmission = (submission: Submission): Submission => ({
   ...submission,
+  // A score for a choice would let the candidate try each option until one is right.
+  ...(isChoice(submission) && { status: 'PENDING' as const, score: 0 }),
   testCaseResults: submission.testCaseResults?.map(hideTest),
 });
+
+/** Until the exam is over, the total leaves out multiple choice, because it would show which choices are right. */
+export const candidateTotal = (session: ExamSession): number | undefined =>
+  session.state === 'COMPLETED' || session.totalScore === undefined
+    ? session.totalScore
+    : sumScores(Object.values(session.submissions).filter((sub) => !isChoice(sub)));
 
 export const candidateResult = (result: CodeExecutionResponse): CodeExecutionResponse => ({
   ...result,
@@ -315,6 +353,7 @@ export const candidateResult = (result: CodeExecutionResponse): CodeExecutionRes
 export const candidateSession = (session: ExamSession): ExamSession => ({
   ...session,
   serverTime: new Date().toISOString(),
+  totalScore: candidateTotal(session),
   submissions: Object.fromEntries(
     Object.entries(session.submissions).map(([id, submission]) => [id, candidateSubmission(submission)]),
   ),
@@ -326,5 +365,8 @@ export const candidateSession = (session: ExamSession): ExamSession => ({
 
 export const candidateAssessment = (assessment: Assessment): Assessment => ({
   ...assessment,
-  questions: assessment.questions.map((q) => ({ ...q, testCases: q.testCases.filter((tc) => !tc.hidden) })),
+  questions: assessment.questions.map(({ correctOptionIds: _correct, explanation: _explanation, ...q }) => ({
+    ...q,
+    testCases: q.testCases.filter((tc) => !tc.hidden),
+  })),
 });

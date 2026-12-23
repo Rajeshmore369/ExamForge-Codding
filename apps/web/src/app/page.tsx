@@ -306,12 +306,17 @@ export default function Home() {
                 assessments={assessments}
                 jobs={jobs}
                 onCreateAssessment={async (a) => {
-                  await api.createAssessment(a);
-                  loadData();
+                  const created = await api.createAssessment(a);
+                  await loadData();
+                  return created;
                 }}
                 onAddQuestion={async (asmId, q) => {
                   await api.addQuestion(asmId, q);
-                  loadData();
+                  await loadData();
+                }}
+                onAddFromBank={async (asmId, ids) => {
+                  await api.addFromBank(asmId, ids);
+                  await loadData();
                 }}
                 onRemoveQuestion={async (asmId, qId) => {
                   await api.removeQuestion(asmId, qId);

@@ -49,6 +49,12 @@ Run `neon login`, `neon link` and `neon deploy` in the repository root. This wri
 `.env` if that exists. The API reads both, and `.env.local` wins. It keeps a small pool of ordinary connections with `pg`,
 because it is a long-running server. It works with Neon's pooled address.
 
+## Questions
+
+A test can mix multiple choice (MCQ) and coding questions. Staff write them in Assessment Studio, add them from the
+question bank, or start from a ready-made test. The bank is in `apps/api/src/questionBank.ts`. Keep it out of `apps/web`:
+candidates can read everything that the web app contains.
+
 ## Email
 
 Emails go through [Resend](https://resend.com). Set `RESEND_API_KEY`, `EMAIL_FROM` (on a domain verified in Resend) and

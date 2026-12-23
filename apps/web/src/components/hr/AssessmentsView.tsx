@@ -1,202 +1,29 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Code2,
-  Plus,
-  Clock,
-  Award,
-  Layers,
-  CheckCircle,
-  Eye,
-  FileCode,
-  ChevronDown,
-  ChevronUp,
-  Trash2,
-  BookOpen,
-  Sparkles,
-  Zap,
-  HelpCircle,
-  X,
-} from 'lucide-react';
-import { Assessment, Question, Job } from '@platform/shared';
+import React, { useEffect, useState } from 'react';
+import { Plus, Clock, Award, Layers, ChevronDown, ChevronUp, Trash2, BookOpen, X } from 'lucide-react';
+import { Assessment, isMcq, Job, NewAssessment, NewQuestion, QuestionBank } from '@platform/shared';
+import { api } from '../../lib/api';
+import { InlineCode, QuestionText } from '../QuestionText';
+import { QuestionBankModal } from './QuestionBankModal';
+import { QuestionFormModal } from './QuestionFormModal';
+import { errorText, FormError, TypeBadge } from './studioForm';
 
 interface AssessmentsViewProps {
   assessments: Assessment[];
   jobs: Job[];
-  onCreateAssessment: (asm: Partial<Assessment>) => Promise<void>;
-  onAddQuestion: (assessmentId: string, q: Partial<Question>) => Promise<void>;
+  onCreateAssessment: (asm: NewAssessment) => Promise<Assessment>;
+  onAddQuestion: (assessmentId: string, q: NewQuestion) => Promise<void>;
+  onAddFromBank: (assessmentId: string, questionIds: string[]) => Promise<void>;
   onRemoveQuestion?: (assessmentId: string, questionId: string) => Promise<void>;
 }
-
-// Pre-built curated Question Bank Library templates
-const QUESTION_BANK_TEMPLATES: Partial<Question>[] = [
-  {
-    title: 'Two Sum Target Index',
-    difficulty: 'Easy',
-    marks: 25,
-    description: `Given an array of integers \`nums\` and an integer \`target\`, return indices of the two numbers such that they add up to target.\n\nYou may assume that each input would have exactly one solution, and you may not use the same element twice.`,
-    inputFormat: 'Line 1: Array of integers nums. Line 2: target integer',
-    outputFormat: 'Array of 2 indices [index1, index2]',
-    starterCode: {
-      javascript: `function solution(nums, target) {\n  // Your code here\n}`,
-      typescript: `function solution(nums: number[], target: number): number[] {\n  // Your code here\n}`,
-      python: `def solution(nums, target):\n    # Your code here\n    pass`,
-    },
-    testCases: [
-      {
-        id: 'tc_ts_1',
-        questionId: 'template',
-        input: '[2, 7, 11, 15]\n9',
-        expectedOutput: '[0, 1]',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_ts_2',
-        questionId: 'template',
-        input: '[3, 2, 4]\n6',
-        expectedOutput: '[1, 2]',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_ts_3',
-        questionId: 'template',
-        input: '[11, 15, 3, 7]\n18',
-        expectedOutput: '[0, 3]',
-        hidden: true,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-    ],
-  },
-  {
-    title: 'Valid Parentheses Validator',
-    difficulty: 'Easy',
-    marks: 25,
-    description: `Given a string \`s\` containing just the characters '(', ')', '{', '}', '[' and ']', determine if the input string is valid.\n\nAn input string is valid if open brackets are closed by the same type of brackets and in the correct order.`,
-    inputFormat: 'Single string s',
-    outputFormat: 'boolean (true or false)',
-    starterCode: {
-      javascript: `function solution(s) {\n  // Your code here\n}`,
-      typescript: `function solution(s: string): boolean {\n  // Your code here\n}`,
-      python: `def solution(s):\n    # Your code here\n    pass`,
-    },
-    testCases: [
-      {
-        id: 'tc_vp_1',
-        questionId: 'template',
-        input: '()[]{}',
-        expectedOutput: 'true',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_vp_2',
-        questionId: 'template',
-        input: '(]',
-        expectedOutput: 'false',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_vp_3',
-        questionId: 'template',
-        input: '({[()]})',
-        expectedOutput: 'true',
-        hidden: true,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-    ],
-  },
-  {
-    title: 'Longest Substring Without Repeating Characters',
-    difficulty: 'Medium',
-    marks: 35,
-    description: `Given a string \`s\`, find the length of the longest substring without repeating characters.`,
-    inputFormat: 'String s',
-    outputFormat: 'Integer representing the length of the longest substring',
-    starterCode: {
-      javascript: `function solution(s) {\n  // Your code here\n}`,
-      typescript: `function solution(s: string): number {\n  // Your code here\n}`,
-      python: `def solution(s):\n    # Your code here\n    pass`,
-    },
-    testCases: [
-      {
-        id: 'tc_ls_1',
-        questionId: 'template',
-        input: 'abcabcbb',
-        expectedOutput: '3',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_ls_2',
-        questionId: 'template',
-        input: 'bbbbb',
-        expectedOutput: '1',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_ls_3',
-        questionId: 'template',
-        input: 'pwwkew',
-        expectedOutput: '3',
-        hidden: true,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-    ],
-  },
-  {
-    title: 'LRU Cache Design',
-    difficulty: 'Hard',
-    marks: 40,
-    description: `Design a data structure that follows the constraints of a Least Recently Used (LRU) cache. Implement \`get\` and \`put\` in O(1) average time complexity.`,
-    inputFormat: 'Commands and values',
-    outputFormat: 'Sequence of returns',
-    starterCode: {
-      javascript: `function solution(commands) {\n  // Your code here\n}`,
-      typescript: `function solution(commands: string): number {\n  // Your code here\n}`,
-      python: `def solution(commands):\n    # Your code here\n    pass`,
-    },
-    testCases: [
-      {
-        id: 'tc_lru_1',
-        questionId: 'template',
-        input: 'put(1,1), put(2,2), get(1)',
-        expectedOutput: '1',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-      {
-        id: 'tc_lru_2',
-        questionId: 'template',
-        input: 'put(3,3), get(2)',
-        expectedOutput: '-1',
-        hidden: true,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-    ],
-  },
-];
 
 export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   assessments,
   jobs,
   onCreateAssessment,
   onAddQuestion,
+  onAddFromBank,
   onRemoveQuestion,
 }) => {
   const [selectedAsmId, setSelectedAsmId] = useState(assessments[0]?.id || '');
@@ -213,18 +40,16 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [passingScore, setPassingScore] = useState(70);
   const [jobId, setJobId] = useState(jobs[0]?.id || '');
 
-  // Custom Question Form
-  const [qTitle, setQTitle] = useState('');
-  const [qDesc, setQDesc] = useState('');
-  const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard'>('Medium');
-  const [marks, setMarks] = useState(30);
-  const [inputFormat, setInputFormat] = useState('Standard input args');
-  const [outputFormat, setOutputFormat] = useState('Result value');
-  const [sampleInput, setSampleInput] = useState('[1, 2, 3]');
-  const [sampleOutput, setSampleOutput] = useState('[1, 2, 3]');
-  const [starterJs, setStarterJs] = useState('function solution(input) {\n  // Write solution\n}');
+  const [templateId, setTemplateId] = useState('');
 
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [bank, setBank] = useState<QuestionBank>({ questions: [], templates: [] });
+  useEffect(() => {
+    api.getQuestionBank().then(setBank, () => setError('The question bank could not be loaded. Reload the page to try again.'));
+  }, []);
+  const template = bank.templates.find((t) => t.id === templateId);
 
   const currentAsm = assessments.find((a) => a.id === selectedAsmId) || assessments[0];
 
@@ -232,74 +57,23 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
     e.preventDefault();
     if (!asmTitle) return;
     setLoading(true);
+    setError(null);
     try {
-      await onCreateAssessment({
+      const created = await onCreateAssessment({
         title: asmTitle,
         description: asmDesc,
         durationMinutes: Number(duration),
         passingScore: Number(passingScore),
         jobId,
+        questionBankIds: template?.questionIds ?? [],
       });
+      setSelectedAsmId(created.id);
       setShowCreateAsmModal(false);
       setAsmTitle('');
       setAsmDesc('');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAddQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!qTitle || !currentAsm) return;
-    setLoading(true);
-    try {
-      await onAddQuestion(currentAsm.id, {
-        title: qTitle,
-        description: qDesc,
-        difficulty,
-        marks: Number(marks),
-        inputFormat,
-        outputFormat,
-        starterCode: {
-          javascript: starterJs,
-          typescript: starterJs,
-          python: `def solution(input):\n    # Write solution\n    pass`,
-        },
-        testCases: [
-          {
-            id: `tc_${Date.now()}_pub`,
-            questionId: 'temp',
-            input: sampleInput,
-            expectedOutput: sampleOutput,
-            hidden: false,
-            timeLimitMs: 2000,
-            memoryLimitMb: 256,
-          },
-          {
-            id: `tc_${Date.now()}_hid`,
-            questionId: 'temp',
-            input: sampleInput,
-            expectedOutput: sampleOutput,
-            hidden: true,
-            timeLimitMs: 2000,
-            memoryLimitMb: 256,
-          },
-        ],
-      });
-      setShowAddQModal(false);
-      setQTitle('');
-      setQDesc('');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAddFromBank = async (template: Partial<Question>) => {
-    if (!currentAsm) return;
-    setLoading(true);
-    try {
-      await onAddQuestion(currentAsm.id, template);
-      setShowQuestionBankDrawer(false);
+      setTemplateId('');
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -308,8 +82,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const handleRemoveQuestion = async (questionId: string) => {
     if (!currentAsm || !onRemoveQuestion) return;
     setDeletingQId(questionId);
+    setError(null);
     try {
       await onRemoveQuestion(currentAsm.id, questionId);
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setDeletingQId(null);
     }
@@ -340,7 +117,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             </span>
           </div>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-            Manage coding challenges, configure hidden edge cases, and add or remove algorithmic questions.
+            Build tests from multiple choice and coding questions. Write your own, or start from the question bank.
           </p>
         </div>
 
@@ -361,11 +138,14 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               fontWeight: 700,
             }}
           >
-            <BookOpen size={15} /> Question Bank ({QUESTION_BANK_TEMPLATES.length})
+            <BookOpen size={15} /> Question Bank ({bank.questions.length})
           </button>
 
           <button
-            onClick={() => setShowCreateAsmModal(true)}
+            onClick={() => {
+              setError(null);
+              setShowCreateAsmModal(true);
+            }}
             className="sharp-button"
             style={{
               display: 'flex',
@@ -385,6 +165,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {!showCreateAsmModal && <FormError message={error} />}
 
       {/* Main Studio Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 16 }}>
@@ -418,7 +200,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 </div>
                 <h3 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{asm.title}</h3>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.3 }}>
-                  {asm.questions.length} Questions Configured
+                  {asm.questions.filter(isMcq).length} MCQ, {asm.questions.filter((q) => !isMcq(q)).length} coding
                 </p>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Pass Threshold:</span>
@@ -471,7 +253,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     <Award size={13} color="var(--accent-success)" /> {currentAsm.passingScore}% passing score
                   </span>
                   <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Layers size={13} color="var(--accent-indigo)" /> {currentAsm.questions.length} questions
+                    <Layers size={13} color="var(--accent-indigo)" /> {currentAsm.questions.filter(isMcq).length} MCQ, {currentAsm.questions.filter((q) => !isMcq(q)).length} coding
                   </span>
                 </div>
               </div>
@@ -511,7 +293,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     fontWeight: 700,
                   }}
                 >
-                  <Plus size={13} /> Custom Question
+                  <Plus size={13} /> Add Question
                 </button>
               </div>
             </div>
@@ -523,7 +305,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   Assessment Questions ({currentAsm.questions.length})
                 </span>
                 {currentAsm.questions.length === 0 && (
-                  <span style={{ fontSize: 12, color: 'var(--accent-warning)' }}>No questions yet. Add one from the bank!</span>
+                  <span style={{ fontSize: 12, color: 'var(--accent-warning)' }}>No questions yet. Add an MCQ or a coding question, or choose some from the bank.</span>
                 )}
               </div>
 
@@ -578,6 +360,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>{q.title}</span>
+                            <TypeBadge mcq={isMcq(q)} />
                             <span
                               style={{
                                 fontSize: 10,
@@ -614,7 +397,9 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                             </span>
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                            {publicCount} Public Test Cases • {hiddenCount} Hidden Evaluator Cases
+                            {isMcq(q)
+                              ? `${q.options?.length ?? 0} options, ${q.multipleAnswers ? `${q.correctOptionIds?.length} correct answers` : 'one correct answer'}`
+                              : `${publicCount} Public Test Cases • ${hiddenCount} Hidden Evaluator Cases`}
                           </div>
                         </div>
                       </div>
@@ -685,25 +470,52 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                       >
                         <div style={{ marginBottom: 12 }}>
                           <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
-                            Problem Statement:
+                            {isMcq(q) ? 'Question:' : 'Problem Statement:'}
                           </h4>
-                          <pre
+                          <div
                             style={{
-                              whiteSpace: 'pre-wrap',
                               fontSize: 12,
                               color: 'var(--text-primary)',
                               background: 'var(--bg-card)',
                               padding: 10,
                               borderRadius: 'var(--radius-xs)',
                               border: '1px solid var(--border-color)',
-                              fontFamily: 'inherit',
                             }}
                           >
-                            {q.description}
-                          </pre>
+                            <QuestionText text={q.description} />
+                          </div>
                         </div>
 
-                        {/* Test Cases Overview */}
+                        {isMcq(q) ? (
+                          <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
+                            {q.options?.map((option, i) => {
+                              const correct = q.correctOptionIds?.includes(option.id);
+                              return (
+                                <div
+                                  key={option.id}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    gap: 12,
+                                    padding: '7px 10px',
+                                    marginBottom: 4,
+                                    borderRadius: 'var(--radius-xs)',
+                                    background: 'var(--bg-card)',
+                                    border: `1px solid ${correct ? 'var(--accent-success)' : 'var(--border-color)'}`,
+                                  }}
+                                >
+                                  <span style={{ whiteSpace: 'pre-wrap' }}>
+                                    {String.fromCharCode(65 + i)}. <InlineCode text={option.text} />
+                                  </span>
+                                  {correct && <strong style={{ color: 'var(--accent-success)' }}>Correct</strong>}
+                                </div>
+                              );
+                            })}
+                            {q.explanation && (
+                              <p style={{ marginTop: 8, color: 'var(--text-secondary)' }}>Explanation: {q.explanation}</p>
+                            )}
+                          </div>
+                        ) : (
                         <div>
                           <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 6 }}>
                             Test Case Suite ({q.testCases?.length || 0}):
@@ -726,12 +538,13 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                                     {tc.hidden ? '🔒 HIDDEN' : '👁️ SAMPLE'}
                                   </span>
                                 </div>
-                                <div style={{ color: 'var(--text-muted)' }}>Input: <code>{tc.input.replace('\n', ' ')}</code></div>
+                                <div style={{ color: 'var(--text-muted)' }}>Input: <code>{tc.input.replaceAll('\n', ' ')}</code></div>
                                 <div style={{ color: 'var(--text-muted)' }}>Expected: <code>{tc.expectedOutput}</code></div>
                               </div>
                             ))}
                           </div>
                         </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -742,330 +555,20 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         ) : null}
       </div>
 
-      {/* Question Bank Drawer / Modal */}
-      {showQuestionBankDrawer && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 100,
-            padding: 20,
-          }}
-        >
-          <div
-            className="glass-panel"
-            style={{
-              width: '100%',
-              maxWidth: 720,
-              maxHeight: '85vh',
-              overflowY: 'auto',
-              borderRadius: 'var(--radius-md)',
-              padding: 24,
-              border: '1px solid var(--border-color)',
-              background: 'var(--bg-card)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <BookOpen size={20} color="var(--accent-indigo)" />
-                <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>Question Bank Library</h3>
-              </div>
-              <button
-                onClick={() => setShowQuestionBankDrawer(false)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>
-              Select a pre-built algorithmic problem with verified test cases to immediately add to{' '}
-              <strong style={{ color: 'var(--accent-primary)' }}>{currentAsm?.title}</strong>.
-            </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {QUESTION_BANK_TEMPLATES.map((tmpl, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    padding: 14,
-                    borderRadius: 'var(--radius-xs)',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-color)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <div style={{ flex: 1, paddingRight: 16 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>{tmpl.title}</strong>
-                      <span
-                        style={{
-                          fontSize: 10,
-                          fontWeight: 700,
-                          padding: '1px 5px',
-                          borderRadius: 'var(--radius-xs)',
-                          background:
-                            tmpl.difficulty === 'Easy'
-                              ? 'rgba(16, 185, 129, 0.15)'
-                              : tmpl.difficulty === 'Medium'
-                              ? 'rgba(245, 158, 11, 0.15)'
-                              : 'rgba(239, 68, 68, 0.15)',
-                          color:
-                            tmpl.difficulty === 'Easy'
-                              ? '#34d399'
-                              : tmpl.difficulty === 'Medium'
-                              ? '#fbbf24'
-                              : '#f87171',
-                          fontFamily: 'monospace',
-                        }}
-                      >
-                        {tmpl.difficulty}
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                        {tmpl.marks} Marks
-                      </span>
-                    </div>
-                    <p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.3 }}>
-                      {tmpl.description?.split('\n')[0]}
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={() => handleAddFromBank(tmpl)}
-                    disabled={loading}
-                    className="sharp-button"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: '6px 12px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'var(--accent-primary)',
-                      color: '#fff',
-                      border: 'none',
-                      fontSize: 11,
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    <Plus size={13} /> Add to Assessment
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      {showQuestionBankDrawer && currentAsm && (
+        <QuestionBankModal
+          questions={bank.questions}
+          assessmentTitle={currentAsm.title}
+          onAdd={(ids) => onAddFromBank(currentAsm.id, ids)}
+          onClose={() => setShowQuestionBankDrawer(false)}
+        />
       )}
 
-      {/* Create Custom Question Modal */}
-      {showAddQModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 100,
-            padding: 20,
-          }}
-        >
-          <div
-            className="glass-panel"
-            style={{
-              width: '100%',
-              maxWidth: 620,
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              borderRadius: 'var(--radius-md)',
-              padding: 24,
-              border: '1px solid var(--border-color)',
-              background: 'var(--bg-card)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)' }}>
-                Add Custom Coding Question
-              </h3>
-              <button
-                onClick={() => setShowAddQModal(false)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddQuestion} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Problem Title</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Reverse Linked List"
-                  value={qTitle}
-                  onChange={(e) => setQTitle(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-xs)',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-primary)',
-                    fontSize: 13,
-                    marginTop: 4,
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Difficulty</label>
-                  <select
-                    value={difficulty}
-                    onChange={(e) => setDifficulty(e.target.value as any)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      fontSize: 13,
-                      marginTop: 4,
-                    }}
-                  >
-                    <option value="Easy">Easy</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Hard">Hard</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Marks / Weight</label>
-                  <input
-                    type="number"
-                    value={marks}
-                    onChange={(e) => setMarks(Number(e.target.value))}
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      fontSize: 13,
-                      marginTop: 4,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Problem Description</label>
-                <textarea
-                  rows={4}
-                  required
-                  placeholder="Write clear instructions, input/output formats, and constraints..."
-                  value={qDesc}
-                  onChange={(e) => setQDesc(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius-xs)',
-                    background: 'var(--bg-input)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-primary)',
-                    fontSize: 13,
-                    marginTop: 4,
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Sample Test Input</label>
-                  <input
-                    type="text"
-                    value={sampleInput}
-                    onChange={(e) => setSampleInput(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      fontSize: 12,
-                      marginTop: 4,
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Expected Output</label>
-                  <input
-                    type="text"
-                    value={sampleOutput}
-                    onChange={(e) => setSampleOutput(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-xs)',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-color)',
-                      color: 'var(--text-primary)',
-                      fontSize: 12,
-                      marginTop: 4,
-                      fontFamily: 'monospace',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAddQModal(false)}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: 'var(--radius-xs)',
-                    background: 'transparent',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-secondary)',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="sharp-button"
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: 'var(--radius-xs)',
-                    background: 'var(--accent-primary)',
-                    color: '#fff',
-                    border: 'none',
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
-                >
-                  {loading ? 'Adding...' : 'Save Question'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {showAddQModal && currentAsm && (
+        <QuestionFormModal
+          onSave={(question) => onAddQuestion(currentAsm.id, question)}
+          onClose={() => setShowAddQModal(false)}
+        />
       )}
 
       {/* Create Assessment Modal */}
@@ -1105,6 +608,47 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             </div>
 
             <form onSubmit={handleCreateAsm} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label htmlFor="start-with" style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  Start with
+                </label>
+                <select
+                  id="start-with"
+                  value={templateId}
+                  onChange={(e) => {
+                    const chosen = bank.templates.find((t) => t.id === e.target.value);
+                    setTemplateId(e.target.value);
+                    if (!chosen) return;
+                    setAsmTitle(chosen.title);
+                    setAsmDesc(chosen.description);
+                    setDuration(chosen.durationMinutes);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-xs)',
+                    background: 'var(--bg-input)',
+                    border: '1px solid var(--border-color)',
+                    color: 'var(--text-primary)',
+                    fontSize: 13,
+                    marginTop: 4,
+                  }}
+                >
+                  <option value="">An empty test</option>
+                  {bank.templates.map((t) => {
+                    const mcqs = t.questionIds.filter((id) => bank.questions.some((q) => q.id === id && isMcq(q))).length;
+                    return (
+                      <option key={t.id} value={t.id}>
+                        {t.title}: {mcqs} MCQ and {t.questionIds.length - mcqs} coding
+                      </option>
+                    );
+                  })}
+                </select>
+                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                  You can add and remove questions after you create it.
+                </p>
+              </div>
+
               <div>
                 <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Assessment Title</label>
                 <input
@@ -1209,6 +753,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 </select>
               </div>
 
+              <FormError message={error} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
                 <button
                   type="button"

@@ -4,7 +4,10 @@ import {
   Job,
   Candidate,
   Assessment,
+  NewAssessment,
+  NewQuestion,
   Question,
+  QuestionBank,
   ExamSession,
   Submission,
   CandidateReport,
@@ -122,15 +125,18 @@ export const api = {
   // Assessments
   getAssessments: () => request<Assessment[]>('/assessments'),
   getAssessment: (id: string) => request<Assessment>(`/assessments/${id}`),
-  createAssessment: (data: Partial<Assessment>) =>
+  getQuestionBank: () => request<QuestionBank>('/question-bank'),
+  createAssessment: (data: NewAssessment) =>
     request<Assessment>('/assessments', { method: 'POST', body: JSON.stringify(data) }),
   deleteAssessment: (id: string) =>
     request<{ success: boolean }>(`/assessments/${id}`, { method: 'DELETE' }),
-  addQuestion: (assessmentId: string, question: Partial<Question>) =>
+  addQuestion: (assessmentId: string, question: NewQuestion) =>
     request<Question>(`/assessments/${assessmentId}/questions`, {
       method: 'POST',
       body: JSON.stringify(question),
     }),
+  addFromBank: (assessmentId: string, ids: string[]) =>
+    request<Question[]>(`/assessments/${assessmentId}/questions/from-bank`, { method: 'POST', body: JSON.stringify({ ids }) }),
   removeQuestion: (assessmentId: string, questionId: string) =>
     request<{ success: boolean; remainingCount: number }>(
       `/assessments/${assessmentId}/questions/${questionId}`,
@@ -197,6 +203,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+
+  saveChoice: (data: { sessionId: string; questionId: string; optionIds: string[] }) =>
+    request<{ savedAt: string }>(`/exam/${data.sessionId}/choice`, { method: 'POST', body: JSON.stringify(data) }),
 
   saveDraft: (data: { sessionId: string; questionId: string; language: string; sourceCode: string }) => {
     const body = JSON.stringify(data);
