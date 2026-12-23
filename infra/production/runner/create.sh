@@ -1,6 +1,6 @@
 #!/bin/bash
 # Paste this whole file into "Startup scripts" (user data) when you create the runner server in DigitalOcean. It installs
-# and starts everything in about 5 minutes. Change the next line first: it must be the RUNNER_TOKEN of the main server.
+# and starts everything in about 10 minutes. Change the next line first: it must be the RUNNER_TOKEN of the main server.
 RUNNER_TOKEN=PASTE_YOUR_TOKEN_HERE
 
 set -euo pipefail

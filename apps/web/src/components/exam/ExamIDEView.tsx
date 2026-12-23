@@ -18,6 +18,7 @@ import {
   ExamSession,
   Assessment,
   CodeExecutionResponse,
+  CODE_LANGUAGES,
   isMcq,
   MAX_STRIKES,
 } from '@platform/shared';
@@ -650,6 +651,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <select
+                aria-label="Language"
                 value={language}
                 onChange={(e) => drafts.setLanguageOf(currentQuestion, e.target.value as ExamLanguage)}
                 style={{
@@ -663,9 +665,9 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                   cursor: 'pointer',
                 }}
               >
-                <option value="javascript">JavaScript (Node.js)</option>
-                <option value="typescript">TypeScript</option>
-                <option value="python">Python 3</option>
+                {Object.entries(CODE_LANGUAGES).map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
               </select>
 
               <button
@@ -945,13 +947,21 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                               background: '#131926',
                               border: '1px solid #1e293b',
                               display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: '4px 12px',
                               justifyContent: 'space-between',
                             }}
                           >
                             <span style={{ color: tc.passed ? '#34d399' : '#f87171', fontWeight: 500 }}>
                               {tc.passed ? '✓' : '✗'} Case #{idx + 1} {tc.hidden ? '(Hidden)' : ''}
                             </span>
-                            {!tc.hidden && (
+                            {/* An error can have several lines. A compile error is the same for every case, so it is shown once. */}
+                            {!tc.hidden && tc.error && tc.error !== runResult.testCaseResults[idx - 1]?.error && (
+                              <pre style={{ width: '100%', margin: 0, color: '#fca5a5', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                                {tc.error}
+                              </pre>
+                            )}
+                            {!tc.hidden && !tc.error && (
                               <span style={{ color: '#94a3b8' }}>
                                 Output: <code style={{ color: '#f1f5f9' }}>{tc.actualOutput}</code>
                               </span>

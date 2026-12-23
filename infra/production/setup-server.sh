@@ -44,6 +44,8 @@ if [[ $role == runner ]]; then
   systemctl reload docker
   docker pull node:22-alpine
   docker pull python:3.13-alpine
+  docker pull eclipse-temurin:25-jdk-alpine # Java
+  docker pull gcc:15 # C and C++, about 2 GB
   kernel=$(docker run --rm --runtime runsc --network none node:22-alpine uname -r)
   [[ $kernel == *gvisor* ]] || { echo "gVisor is not working: programs see kernel $kernel" >&2; exit 1; }
   echo "gVisor works."

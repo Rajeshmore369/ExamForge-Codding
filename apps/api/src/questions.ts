@@ -20,6 +20,9 @@ const codingSchema = z.object({
       javascript: z.string().max(20_000).optional(),
       typescript: z.string().max(20_000).optional(),
       python: z.string().max(20_000).optional(),
+      java: z.string().max(20_000).optional(),
+      c: z.string().max(20_000).optional(),
+      cpp: z.string().max(20_000).optional(),
     })
     .optional(),
   testCases: z
@@ -55,6 +58,7 @@ export const newQuestionSchema = z.preprocess(
   z.discriminatedUnion('type', [codingSchema, mcqSchema], 'Question type must be CODING or MCQ'),
 );
 
+// Java, C and C++ are left out: src/starters.ts makes their starter code from the test cases.
 const BLANK_STARTER = {
   javascript: `function solution(input) {\n  // Your code here\n}`,
   typescript: `function solution(input: any): any {\n  // Your code here\n}`,

@@ -1,19 +1,31 @@
-import { TestCase, TestCaseResult, CodeExecutionResponse } from '@platform/shared';
+import { CODE_LANGUAGES, CodeExecutionResponse, CodeLanguage, TestCase, TestCaseResult } from '@platform/shared';
 
-const LANGUAGES = ['javascript', 'typescript', 'python'] as const;
-type Language = (typeof LANGUAGES)[number];
-
-export const isSupportedLanguage = (value: unknown): value is Language => LANGUAGES.includes(value as Language);
+export const isSupportedLanguage = (value: unknown): value is CodeLanguage =>
+  typeof value === 'string' && Object.hasOwn(CODE_LANGUAGES, value);
 
 /** The runner could not be used, so there is no result to score. */
 export class RunnerUnavailableError extends Error {}
 
 type Outcome =
   | { status: 'OK'; result: unknown; logs: string; ms: number; memoryMb: number }
-  | { status: 'RUNTIME_ERROR' | 'TIME_LIMIT' | 'MEMORY_LIMIT' | 'OUTPUT_LIMIT'; error: string };
+  | { status: 'COMPILE_ERROR' | 'RUNTIME_ERROR' | 'TIME_LIMIT' | 'MEMORY_LIMIT' | 'OUTPUT_LIMIT'; error: string };
 
 const clamp = (value: unknown, min: number, max: number, fallback: number) =>
   Math.min(max, Math.max(min, Math.round(Number(value) || fallback)));
+
+/** Each non-empty input line is one argument: JSON when it parses, otherwise plain text. */
+export const parseInput = (input: string): unknown[] =>
+  String(input)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return line;
+      }
+    });
 
 /**
  * Candidate code never runs in this process. It is sent to the separate runner service
@@ -21,7 +33,7 @@ const clamp = (value: unknown, min: number, max: number, fallback: number) =>
  */
 export class CodeSandbox {
   public static async evaluate(
-    language: Language,
+    language: CodeLanguage,
     sourceCode: string,
     testCases: TestCase[],
   ): Promise<CodeExecutionResponse> {
@@ -42,7 +54,7 @@ export class CodeSandbox {
     };
   }
 
-  private static async runRemotely(language: Language, source: string, testCases: TestCase[]): Promise<Outcome[]> {
+  private static async runRemotely(language: CodeLanguage, source: string, testCases: TestCase[]): Promise<Outcome[]> {
     const url = process.env.RUNNER_URL ?? 'http://127.0.0.1:4200';
     try {
       const res = await fetch(`${url}/execute`, {
@@ -52,7 +64,7 @@ export class CodeSandbox {
           language,
           source,
           tests: testCases.map((tc) => ({
-            args: this.parseInput(tc.input),
+            args: parseInput(tc.input),
             timeLimitMs: clamp(tc.timeLimitMs, 100, 10_000, 2000),
             memoryLimitMb: clamp(tc.memoryLimitMb, 64, 512, 256),
           })),
@@ -66,21 +78,6 @@ export class CodeSandbox {
     } catch (err: unknown) {
       throw new RunnerUnavailableError(err instanceof Error ? err.message : String(err));
     }
-  }
-
-  /** Each non-empty input line is one argument: JSON when it parses, otherwise plain text. */
-  private static parseInput(input: string): unknown[] {
-    return String(input)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return line;
-        }
-      });
   }
 
   private static score(tc: TestCase, outcome: Outcome): TestCaseResult {

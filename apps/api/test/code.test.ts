@@ -93,7 +93,7 @@ test('scores by comparing results in the API and never sends expected answers', 
 });
 
 test('unsupported languages and oversized code are refused', async () => {
-  assert.equal((await submit({ language: 'cpp' })).body.error.code, 'UNSUPPORTED_LANGUAGE');
+  assert.equal((await submit({ language: 'cobol' })).body.error.code, 'UNSUPPORTED_LANGUAGE');
   assert.equal((await submit({ language: undefined })).status, 400);
   assert.equal((await submit({ sourceCode: 'x'.repeat(100_001) })).status, 400);
 });
@@ -123,7 +123,7 @@ test('candidates get blank starter code and no hidden tests', async () => {
     assert.ok(q.testCases.every((tc: any) => !tc.hidden));
     for (const code of Object.values<string>(q.starterCode)) {
       assert.match(code, /Your code here/);
-      assert.doesNotMatch(code, /return/);
+      assert.doesNotMatch(code, /\breturn\b/);
     }
   }
   assert.equal(body.data.candidate.assignment, undefined);

@@ -4,7 +4,7 @@ dotenv.config({ path: ['.env.local', '../../.env.local', '.env', '../../.env'], 
 import { createHash, timingSafeEqual } from 'crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { z } from 'zod';
-import { execute, RunnerError } from './execute';
+import { execute, LANGUAGES, prepare, prepareGcc, RunnerError } from './execute';
 
 const token = process.env.RUNNER_TOKEN ?? '';
 if (token.length < 32) throw new Error('RUNNER_TOKEN must be set to at least 32 characters');
@@ -17,7 +17,7 @@ const MAX_PARALLEL = Number(process.env.RUNNER_MAX_PARALLEL ?? 4);
 const MAX_WAITING = 200;
 
 const batchSchema = z.object({
-  language: z.enum(['javascript', 'typescript', 'python']),
+  language: z.enum(LANGUAGES),
   source: z.string().max(100_000),
   tests: z
     .array(
@@ -82,8 +82,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   const { language, source, tests } = batch.data;
   if (waiting.length + tests.length > MAX_WAITING) return send(res, 503, { error: 'Runner is busy' });
 
+  const program = await withSlot(() => prepare(language, source));
+  if ('status' in program) return send(res, 200, { outcomes: tests.map(() => program) });
+
   // A new container per test, so one test can never see another test's input.
-  const outcomes = await Promise.all(tests.map((t) => withSlot(() => execute({ language, source, ...t }))));
+  const outcomes = await Promise.all(tests.map((t) => withSlot(() => execute(program, t))));
   send(res, 200, { outcomes });
 }
 
@@ -94,4 +97,7 @@ createServer((req, res) => {
     console.error(err instanceof RunnerError ? `Runner failure: ${err.message}` : err);
     if (!res.headersSent) send(res, 500, { error: 'Runner failure' });
   });
-}).listen(port, host, () => console.log(`Code runner listening on ${host}:${port}`));
+}).listen(port, host, () => {
+  console.log(`Code runner listening on ${host}:${port}`);
+  prepareGcc().catch((err) => console.error(`C and C++ do not work yet: ${err.message}`));
+});
