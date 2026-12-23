@@ -1,3 +1,6 @@
 packages:
   - apps/*
   - packages/*
+overrides:
+  # Next.js 15 asks for exactly 8.4.31, which has known vulnerabilities. Remove this once it asks for 8.5.23 or later.
+  next>postcss: ^8.5.23
