@@ -650,7 +650,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               {/* Buttons, because opening a list takes focus from the page on some phones, which looks like leaving it. */}
-              <div role="group" aria-label="Language" style={{ display: 'flex', borderRadius: 5, background: '#131926', border: '1px solid #1e293b', overflow: 'hidden' }}>
+              <div role="group" aria-label="Language" style={{ display: 'flex', flexWrap: 'wrap', borderRadius: 5, background: '#131926', border: '1px solid #1e293b', overflow: 'hidden' }}>
                 {LANGUAGES.map(([id, name]) => (
                   <button
                     key={id}
