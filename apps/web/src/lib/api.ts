@@ -115,7 +115,7 @@ export const api = {
   createCandidate: (data: Partial<Candidate>) =>
     request<Candidate>('/candidates', { method: 'POST', body: JSON.stringify(data) }),
   importCandidates: (candidates: Partial<Candidate>[]) =>
-    request<{ count: number; data: Candidate[] }>('/candidates/import', {
+    request<{ created: Candidate[]; skipped: number }>('/candidates/import', {
       method: 'POST',
       body: JSON.stringify({ candidates }),
     }),
@@ -165,6 +165,7 @@ export const api = {
     microphone: boolean;
     browser: boolean;
     latency: number;
+    consent: string;
   }) =>
     request<ExamSession>('/exam/precheck', {
       method: 'POST',

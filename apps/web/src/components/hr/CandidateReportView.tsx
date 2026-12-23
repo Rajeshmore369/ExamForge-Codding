@@ -258,7 +258,12 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               )}
             </div>
             <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              {report.candidate.email} • {report.job?.title || 'Senior Full-Stack Engineer'} • {report.assessment.title}
+              {report.candidate.email} • {report.job && `${report.job.title} • `}{report.assessment.title}
+            </p>
+            <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+              {report.session.consent
+                ? `Agreed to camera, microphone and pictures on ${new Date(report.session.consent.givenAt).toLocaleString()} (text of ${report.session.consent.version})`
+                : 'No agreement to camera, microphone and pictures was saved'}
             </p>
           </div>
         </div>

@@ -11,7 +11,7 @@ import {
   Wifi,
   UserCheck,
 } from 'lucide-react';
-import { ExamSession, Assessment, Candidate, MAX_STRIKES } from '@platform/shared';
+import { ExamSession, Assessment, Candidate, MAX_STRIKES, PROCTORING_CONSENT } from '@platform/shared';
 import { api } from '../../lib/api';
 import { AudioMonitor, openCameraAndMicrophone } from '../../lib/proctoringEngine';
 
@@ -37,6 +37,7 @@ interface ExamPreCheckViewProps {
     microphone: boolean;
     browser: boolean;
     latency: number;
+    consent: string;
   }) => Promise<void>;
 }
 
@@ -54,6 +55,8 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
   const [browserValid, setBrowserValid] = useState<boolean | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  // The camera and microphone stay off until the candidate agrees, and go off again if they change their mind.
+  const [consented, setConsented] = useState(false);
   const [agreedToRules, setAgreedToRules] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -67,6 +70,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
 
   // Opens the devices, and again each time the candidate asks to retry
   useEffect(() => {
+    if (!consented) return;
     let cancelled = false;
     let monitor: AudioMonitor | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -96,21 +100,25 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
 
     return () => {
       cancelled = true;
+      setDevicesReady(false);
+      setHeardSound(false);
+      setMicLevel(0);
+      setProblem(null);
       clearInterval(timer);
       monitor?.close();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [attempt]);
+  }, [attempt, consented]);
 
-  const canStart = devicesReady && browserValid === true && agreedToRules && !loading;
+  const canStart = consented && devicesReady && browserValid === true && agreedToRules && !loading;
 
   const handleStartExam = async () => {
     if (!canStart) return;
     setLoading(true);
     setStartError(null);
     try {
-      await onCompletePreCheck({ camera: true, microphone: true, browser: true, latency: latency ?? 0 });
+      await onCompletePreCheck({ camera: true, microphone: true, browser: true, latency: latency ?? 0, consent: PROCTORING_CONSENT.version });
     } catch (err: unknown) {
       setStartError(err instanceof Error ? err.message : 'The exam could not be started. Please try again.');
       setLoading(false);
@@ -126,6 +134,31 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
         </h1>
         <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
           Candidate: <strong style={{ color: 'var(--text-primary)' }}>{candidate.name}</strong> • Assessment: <strong>{assessment.title}</strong> ({assessment.durationMinutes} Mins)
+        </p>
+      </div>
+
+      {/* Consent */}
+      <div className="glass-panel" style={{ padding: 20 }}>
+        <h2 style={{ fontSize: 15, fontWeight: 600, color: '#f1f5f9', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <Camera size={16} color="#3b82f6" /> Your camera and microphone
+        </h2>
+        <ul style={{ fontSize: 13, lineHeight: 1.5, color: '#94a3b8', paddingLeft: 18, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {PROCTORING_CONSENT.points.map((point) => (
+            <li key={point}>{point}</li>
+          ))}
+        </ul>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, color: '#f1f5f9', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={consented}
+            disabled={loading}
+            onChange={(e) => setConsented(e.target.checked)}
+            style={{ width: 16, height: 16, flexShrink: 0, cursor: 'pointer', accentColor: '#2563eb' }}
+          />
+          {PROCTORING_CONSENT.statement}
+        </label>
+        <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 10 }}>
+          Your camera is off until you agree. If you do not agree, close this page and contact the people who invited you.
         </p>
       </div>
 
@@ -148,7 +181,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 color: devicesReady ? 'var(--text-success)' : 'var(--text-danger)',
               }}
             >
-              {devicesReady ? 'CAMERA ON' : 'REQUIRED'}
+              {devicesReady ? 'CAMERA ON' : consented ? 'REQUIRED' : 'CAMERA OFF'}
             </span>
           </div>
 
@@ -285,8 +318,6 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
               <ShieldCheck size={15} color="var(--accent-primary)" /> Integrity & Strike Policy
             </h4>
             <ul style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 16, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <li>Your camera and microphone stay on until you finish. They are checked on your own device, and no video or sound is recorded.</li>
-              <li>When something needs review, such as no face or a second face, one still picture is sent to the hiring team. Pictures are deleted 1 day after they are taken.</li>
               <li>Leaving this page, pasting outside text, opening developer tools or turning the camera off gives a warning. <strong>{MAX_STRIKES} warnings end the exam.</strong></li>
               <li>Your answers are saved as you go and graded when time runs out.</li>
             </ul>
@@ -308,7 +339,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 onChange={(e) => setAgreedToRules(e.target.checked)}
                 style={{ width: 15, height: 15, cursor: 'pointer', accentColor: 'var(--accent-primary)' }}
               />
-              I agree to adhere to all assessment integrity regulations
+              I agree to follow these exam rules
             </label>
           </div>
         </div>
@@ -336,7 +367,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
             transition: 'background 0.15s ease',
           }}
         >
-          {loading ? 'Initializing Assessment...' : 'Agree & Enter Assessment'}
+          {loading ? 'Initializing Assessment...' : 'Start Assessment'}
           <ArrowRight size={16} />
         </button>
       </div>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { ChildProcess, spawn } from 'node:child_process';
+import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
 import { removeDatabases, testEnvironment } from './environment';
 
@@ -117,7 +118,7 @@ test('exam and proctoring routes refuse requests without the exam cookie', async
 test('a candidate can take their own exam but not touch another one or HR data', async () => {
   const auth = await call('POST', '/exam/authenticate', { secretCode: 'CODE-AC88' });
   const sessionId = auth.body.data.session.id;
-  assert.equal((await call('POST', '/exam/precheck', { sessionId, camera: true, microphone: true, browser: true }, auth.cookie)).status, 200);
+  assert.equal((await call('POST', '/exam/precheck', { sessionId, camera: true, microphone: true, browser: true, consent: PROCTORING_CONSENT.version }, auth.cookie)).status, 200);
   assert.equal((await call('POST', '/exam/start', { sessionId }, auth.cookie)).status, 200);
   assert.equal((await call('POST', `/proctoring/${sessionId}/events`, { type: 'TAB_SWITCH' }, auth.cookie)).body.data.trustScore, 92);
   assert.equal((await call('POST', '/exam/sess_cand_4/submit', {}, auth.cookie)).status, 403);
@@ -153,6 +154,29 @@ test('one company cannot see or change another company', async () => {
   assert.deepEqual(own.body.data.questions, []);
   const assigned = await call('POST', `/assessments/${own.body.data.id}/assign`, { candidateIds: ['cand_1'] }, rival.cookie);
   assert.deepEqual(assigned.body.data, []);
+});
+
+test('a list of candidates is checked, added once and invited together', async () => {
+  const { cookie } = await register();
+  const add = (candidates: unknown) => call('POST', '/candidates/import', { candidates }, cookie);
+  for (const bad of [undefined, [], [{ name: 'A' }], [{ name: '', email: 'a@x.test' }], [{ name: 'A', email: 'nope' }]]) {
+    assert.equal((await add(bad)).status, 400);
+  }
+  // One bad person means that nobody is added.
+  assert.equal((await add([{ name: 'Good', email: 'good@x.test' }, { name: 'Bad', email: 'bad' }])).status, 400);
+  assert.deepEqual((await call('GET', '/candidates', undefined, cookie)).body.data, []);
+
+  const people = Array.from({ length: 400 }, (_, i) => ({ name: `Student ${i}`, email: `s${i}@example.com`, status: 'HIRED', jobId: 'job_1' }));
+  const first = await add([...people, { name: 'Again', email: ' S1@Example.com ' }]);
+  assert.deepEqual([first.status, first.body.data.created.length, first.body.data.skipped], [201, 400, 1]);
+  const [one] = first.body.data.created;
+  assert.deepEqual([one.status, one.jobId], ['ELIGIBLE', undefined]); // job_1 belongs to another company
+  assert.deepEqual((await add(people)).body.data, { created: [], skipped: 400 });
+
+  const asm = await call('POST', '/assessments', { title: 'Own' }, cookie);
+  const ids = first.body.data.created.map((c: { id: string }) => c.id);
+  const invited = await call('POST', `/assessments/${asm.body.data.id}/assign`, { candidateIds: ids }, cookie);
+  assert.equal(new Set(invited.body.data.map((a: { secretCode: string }) => a.secretCode)).size, 400);
 });
 
 test('recruiters cannot delete jobs, decide on candidates or read the audit log', async () => {

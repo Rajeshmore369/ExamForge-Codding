@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
 import { removeDatabases, testEnvironment } from './environment';
 
@@ -114,7 +115,7 @@ test('a decision is emailed once, without the private notes', async () => {
   const { id, secretCode } = await invite('Four', 'four@candidates.test');
   const entered = await call('/exam/authenticate', { secretCode }, '');
   const sessionId = entered.body.data.session.id;
-  await call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true }, entered.cookie);
+  await call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true, consent: PROCTORING_CONSENT.version }, entered.cookie);
   await call('/exam/start', { sessionId }, entered.cookie);
   await call(`/exam/${sessionId}/submit`, {}, entered.cookie);
   await until(async () => /demo address/.test((await audit())[0].details)); // The result for the demo company

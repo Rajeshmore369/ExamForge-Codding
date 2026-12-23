@@ -59,6 +59,7 @@ import {
   CandidateStatus,
   isMcq,
   MAX_STRIKES,
+  PROCTORING_CONSENT,
 } from '@platform/shared';
 
 const app = express();
@@ -407,35 +408,61 @@ app.post('/api/v1/candidates', (req: Request, res: Response) => {
   res.status(201).json({ data: candidate });
 });
 
-app.post('/api/v1/candidates/import', (req: Request, res: Response) => {
-  const { candidates } = req.body;
-  if (!Array.isArray(candidates)) {
-    return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'candidates must be an array' } });
-  }
+const importSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, 'A name is missing').max(200),
+        email: z.string().trim().toLowerCase().max(254).pipe(z.email('An email address is not valid')),
+        phone: z.string().trim().max(50).optional(),
+        jobId: z.string().optional(),
+      }),
+    )
+    .min(1, 'Add at least one candidate')
+    .max(1000, 'Add at most 1,000 candidates at a time'),
+});
 
+// Adds many candidates. An email that the company already has is skipped, so the same list can be sent again.
+app.post('/api/v1/candidates/import', (req: Request, res: Response) => {
+  const input = importSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { company, user } = staffOf(res);
+  const known = new Set(ownedList(res, db.candidates).map((c) => c.email.toLowerCase()));
   const now = new Date().toISOString();
   const created: Candidate[] = [];
 
-  for (const item of candidates) {
-    const id = `cand_${randomUUID()}`;
-    const job = owned(res, db.jobs, item.jobId);
-    const cand: Candidate = {
-      id,
-      name: item.name,
-      email: item.email,
-      phone: item.phone,
-      status: 'APPLIED',
-      companyId: staffOf(res).company.id,
+  for (const { name, email, phone, jobId } of input.data.candidates) {
+    if (known.has(email)) continue;
+    known.add(email);
+    const job = owned(res, db.jobs, jobId);
+    const candidate: Candidate = {
+      id: `cand_${randomUUID()}`,
+      name,
+      email,
+      phone: phone || undefined,
+      status: 'ELIGIBLE',
+      companyId: company.id,
       jobId: job?.id,
       jobTitle: job?.title,
       createdAt: now,
       updatedAt: now,
     };
-    db.candidates.set(cand.id, cand);
-    created.push(cand);
+    db.candidates.set(candidate.id, candidate);
+    created.push(candidate);
   }
 
-  res.status(201).json({ data: created, count: created.length });
+  if (created.length) {
+    db.addAuditLog({
+      companyId: company.id,
+      userName: user.name,
+      action: 'IMPORTED_CANDIDATES',
+      entityType: 'Candidate',
+      entityId: created[0].id,
+      details: `Added ${created.length} candidates from a list`,
+      createdAt: now,
+    });
+  }
+  res.status(201).json({ data: { created, skipped: input.data.candidates.length - created.length } });
 });
 
 // Outcomes such as HIRED and REJECTED are set only through the decision route.
@@ -734,6 +761,7 @@ const precheckSchema = z.object({
   microphone: z.literal(true, 'Your microphone must be on to take this exam'),
   browser: z.literal(true, 'This browser cannot run the exam'),
   latency: z.number().min(0).max(60_000).default(0),
+  consent: z.literal(PROCTORING_CONSENT.version, 'Agree to the use of your camera and microphone first. Reload the page if you already did'),
 });
 
 app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Response) => {
@@ -750,6 +778,7 @@ app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Respon
     networkLatencyMs: Math.round(input.data.latency),
     verifiedAt: new Date().toISOString(),
   };
+  session.consent ??= { version: input.data.consent, givenAt: new Date().toISOString() };
   // Coming back to a running exam must not take it out of progress.
   if (session.state !== 'IN_PROGRESS') session.state = 'READY';
   db.examSessions.save(session.id);
