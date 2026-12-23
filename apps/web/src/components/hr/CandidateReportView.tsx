@@ -157,27 +157,27 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               textTransform: 'uppercase',
               background:
                 decisionStatus === 'SHORTLISTED'
-                  ? 'rgba(16, 185, 129, 0.15)'
+                  ? 'var(--tint-success)'
                   : decisionStatus === 'RE_EXAM_REQUESTED'
-                  ? 'rgba(245, 158, 11, 0.15)'
+                  ? 'var(--tint-warning)'
                   : decisionStatus === 'REJECTED'
-                  ? 'rgba(239, 68, 68, 0.15)'
+                  ? 'var(--tint-danger)'
                   : 'var(--bg-input)',
               color:
                 decisionStatus === 'SHORTLISTED'
-                  ? '#34d399'
+                  ? 'var(--text-success)'
                   : decisionStatus === 'RE_EXAM_REQUESTED'
-                  ? '#fbbf24'
+                  ? 'var(--text-warning)'
                   : decisionStatus === 'REJECTED'
-                  ? '#f87171'
+                  ? 'var(--text-danger)'
                   : 'var(--text-secondary)',
               border: `1px solid ${
                 decisionStatus === 'SHORTLISTED'
-                  ? 'rgba(16, 185, 129, 0.3)'
+                  ? 'var(--line-success)'
                   : decisionStatus === 'RE_EXAM_REQUESTED'
-                  ? 'rgba(245, 158, 11, 0.3)'
+                  ? 'var(--line-warning)'
                   : decisionStatus === 'REJECTED'
-                  ? 'rgba(239, 68, 68, 0.3)'
+                  ? 'var(--line-danger)'
                   : 'var(--border-color)'
               }`,
             }}
@@ -206,7 +206,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               width: 44,
               height: 44,
               borderRadius: 'var(--radius-xs)',
-              background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
+              background: 'var(--bg-active)',
               border: '1px solid var(--border-color)',
               display: 'flex',
               alignItems: 'center',
@@ -247,9 +247,9 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                     fontWeight: 800,
                     padding: '2px 6px',
                     borderRadius: 'var(--radius-xs)',
-                    background: 'rgba(239, 68, 68, 0.15)',
-                    border: '1px solid #ef4444',
-                    color: '#f87171',
+                    background: 'var(--tint-danger)',
+                    border: '1px solid var(--accent-danger)',
+                    color: 'var(--text-danger)',
                     fontFamily: 'monospace',
                   }}
                 >
@@ -388,7 +388,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               gap: 6,
               padding: '7px 14px',
               borderRadius: 'var(--radius-xs)',
-              background: decisionStatus === 'SHORTLISTED' ? '#059669' : 'var(--accent-success)',
+              background: 'var(--success-fill)',
               color: '#fff',
               border: 'none',
               fontSize: 12,
@@ -412,7 +412,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               borderRadius: 'var(--radius-xs)',
               background: 'var(--bg-card)',
               border: '1px solid var(--accent-warning)',
-              color: '#fbbf24',
+              color: 'var(--text-warning)',
               fontSize: 12,
               fontWeight: 700,
             }}
@@ -433,7 +433,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               borderRadius: 'var(--radius-xs)',
               background: 'var(--bg-card)',
               border: '1px solid var(--accent-danger)',
-              color: '#f87171',
+              color: 'var(--text-danger)',
               fontSize: 12,
               fontWeight: 700,
             }}
@@ -537,7 +537,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                         padding: '10px 14px',
                         borderRadius: 'var(--radius-xs)',
                         background: 'var(--bg-input)',
-                        border: `1px solid ${isCrit ? 'rgba(239, 68, 68, 0.4)' : isHigh ? 'rgba(245, 158, 11, 0.4)' : 'var(--border-color)'}`,
+                        border: `1px solid ${isCrit ? 'var(--line-danger)' : isHigh ? 'var(--line-warning)' : 'var(--border-color)'}`,
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
@@ -553,7 +553,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: isCrit ? '#f87171' : isHigh ? '#fbbf24' : 'var(--text-secondary)',
+                            color: isCrit ? 'var(--text-danger)' : isHigh ? 'var(--text-warning)' : 'var(--text-secondary)',
                             border: '1px solid var(--border-color)',
                           }}
                         >
@@ -576,8 +576,8 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                                 padding: '1px 5px',
                                 borderRadius: 'var(--radius-xs)',
                                 textTransform: 'uppercase',
-                                background: isCrit ? 'rgba(239, 68, 68, 0.2)' : isHigh ? 'rgba(245, 158, 11, 0.2)' : 'var(--bg-card)',
-                                color: isCrit ? '#f87171' : isHigh ? '#fbbf24' : 'var(--text-muted)',
+                                background: isCrit ? 'var(--tint-danger)' : isHigh ? 'var(--tint-warning)' : 'var(--bg-card)',
+                                color: isCrit ? 'var(--text-danger)' : isHigh ? 'var(--text-warning)' : 'var(--text-muted)',
                                 fontFamily: 'monospace',
                               }}
                             >
@@ -628,7 +628,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               <h4 style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Time Monitored
               </h4>
-              <strong style={{ fontSize: 20, color: monitoring.coveragePercent! < 90 ? '#f87171' : 'var(--text-primary)' }}>
+              <strong style={{ fontSize: 20, color: monitoring.coveragePercent! < 90 ? 'var(--text-danger)' : 'var(--text-primary)' }}>
                 {monitoring.coveragePercent}%
               </strong>
               {monitoring.gaps.length > 0 && (
@@ -669,7 +669,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                     }}
                   >
                     <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
-                    <strong style={{ color: item.count > 0 ? '#f87171' : 'var(--text-muted)', fontFamily: 'monospace' }}>
+                    <strong style={{ color: item.count > 0 ? 'var(--text-danger)' : 'var(--text-muted)', fontFamily: 'monospace' }}>
                       {item.count}
                     </strong>
                   </div>
@@ -724,7 +724,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                 </h3>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {currentSubmission?.language && <>Language: <strong>{currentSubmission.language}</strong> • </>}Status:{' '}
-                  <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? '#34d399' : '#f87171' }}>
+                  <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? 'var(--text-success)' : 'var(--text-danger)' }}>
                     {currentSubmission?.status || 'NOT_SUBMITTED'}
                   </strong>
                 </span>
@@ -779,12 +779,12 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            {res.passed ? <CheckCircle2 size={13} color="#10b981" /> : <XCircle size={13} color="#ef4444" />}
+                            {res.passed ? <CheckCircle2 size={13} color="var(--text-success)" /> : <XCircle size={13} color="var(--text-danger)" />}
                             <span style={{ color: 'var(--text-primary)' }}>Case #{i + 1} {res.hidden ? '(Hidden Evaluator)' : '(Public Sample)'}</span>
                           </div>
                           <div style={{ display: 'flex', gap: 12, fontFamily: 'monospace' }}>
                             <span style={{ color: 'var(--text-muted)' }}>Expected: <code>{res.expectedOutput}</code></span>
-                            <span style={{ color: res.passed ? '#34d399' : '#f87171' }}>Actual: <code>{res.actualOutput}</code></span>
+                            <span style={{ color: res.passed ? 'var(--text-success)' : 'var(--text-danger)' }}>Actual: <code>{res.actualOutput}</code></span>
                           </div>
                         </div>
                       ))}
@@ -830,7 +830,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                     key={evt.id || idx}
                     style={{
                       borderRadius: 'var(--radius-xs)',
-                      border: `1px solid ${evt.severity === 'CRITICAL' ? 'rgba(239, 68, 68, 0.5)' : 'var(--border-color)'}`,
+                      border: `1px solid ${evt.severity === 'CRITICAL' ? 'var(--line-danger)' : 'var(--border-color)'}`,
                       background: 'var(--bg-input)',
                       overflow: 'hidden',
                       cursor: 'pointer',
@@ -881,7 +881,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                           right: 8,
                           background: 'rgba(0,0,0,0.7)',
                           border: 'none',
-                          color: '#fff',
+                          color: 'var(--text-primary)',
                           padding: 4,
                           borderRadius: 'var(--radius-xs)',
                           cursor: 'pointer',

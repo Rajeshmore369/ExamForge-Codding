@@ -21,7 +21,7 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px 200px 20px 24px' }}>
       <fieldset style={{ border: 'none', padding: 0, margin: 0, maxWidth: 720 }}>
-        <legend style={{ fontSize: 13, fontWeight: 600, color: '#cbd5e1', marginBottom: 12 }}>
+        <legend style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 12 }}>
           {multiple ? 'Choose all correct answers. You get the marks only if every one is right.' : 'Choose one answer.'}
         </legend>
         {question.options?.map((option, i) => {
@@ -36,9 +36,9 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
                 padding: '12px 14px',
                 marginBottom: 8,
                 borderRadius: 6,
-                background: selected ? 'rgba(37, 99, 235, 0.18)' : '#131926',
-                border: `1px solid ${selected ? '#3b82f6' : '#1e293b'}`,
-                color: '#f1f5f9',
+                background: selected ? 'var(--tint-info)' : 'var(--bg-card)',
+                border: `1px solid ${selected ? 'var(--accent-primary)' : 'var(--border-color)'}`,
+                color: 'var(--text-primary)',
                 fontSize: 14,
                 lineHeight: 1.5,
                 cursor: 'pointer',
@@ -49,9 +49,9 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
                 name={question.id}
                 checked={selected}
                 onChange={() => pick(option.id)}
-                style={{ marginTop: 4, accentColor: '#3b82f6' }}
+                style={{ marginTop: 4, accentColor: 'var(--accent-primary)' }}
               />
-              <span style={{ color: '#94a3b8', fontWeight: 600 }}>{String.fromCharCode(65 + i)}</span>
+              <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{String.fromCharCode(65 + i)}</span>
               <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                 <InlineCode text={option.text} />
               </span>
@@ -59,12 +59,12 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
           );
         })}
       </fieldset>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6, fontSize: 12, color: '#94a3b8' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
         <span role="status">{unsaved ? 'Saving...' : chosen.length ? 'Answer saved. You can still change it.' : 'Not answered yet'}</span>
         {chosen.length > 0 && (
           <button
             onClick={() => onChoose([])}
-            style={{ padding: '4px 8px', borderRadius: 5, background: 'transparent', border: '1px solid #334155', color: '#cbd5e1', fontSize: 12, cursor: 'pointer' }}
+            style={{ padding: '4px 8px', borderRadius: 5, background: 'transparent', border: '1px solid var(--border-strong)', color: 'var(--text-primary)', fontSize: 12, cursor: 'pointer' }}
           >
             Clear answer
           </button>

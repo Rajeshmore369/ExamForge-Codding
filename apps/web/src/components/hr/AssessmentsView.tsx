@@ -153,8 +153,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               gap: 6,
               padding: '8px 16px',
               borderRadius: 'var(--radius-xs)',
-              background: 'var(--accent-primary)',
-              color: '#fff',
+              background: 'var(--accent-fill)',
+              color: 'var(--on-accent)',
               border: 'none',
               fontSize: 12,
               fontWeight: 700,
@@ -188,7 +188,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   cursor: 'pointer',
                   borderRadius: 'var(--radius-sm)',
                   border: isSelected ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                  background: isSelected ? 'rgba(56, 189, 248, 0.08)' : 'var(--bg-card)',
+                  background: isSelected ? 'var(--tint-info)' : 'var(--bg-card)',
                   transition: 'all 0.15s',
                 }}
               >
@@ -286,8 +286,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     gap: 5,
                     padding: '7px 12px',
                     borderRadius: 'var(--radius-xs)',
-                    background: 'var(--accent-primary)',
-                    color: '#fff',
+                    background: 'var(--accent-fill)',
+                    color: 'var(--on-accent)',
                     border: 'none',
                     fontSize: 12,
                     fontWeight: 700,
@@ -369,22 +369,22 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                                 borderRadius: 'var(--radius-xs)',
                                 background:
                                   q.difficulty === 'Easy'
-                                    ? 'rgba(16, 185, 129, 0.12)'
+                                    ? 'var(--tint-success)'
                                     : q.difficulty === 'Medium'
-                                    ? 'rgba(245, 158, 11, 0.12)'
-                                    : 'rgba(239, 68, 68, 0.12)',
+                                    ? 'var(--tint-warning)'
+                                    : 'var(--tint-danger)',
                                 color:
                                   q.difficulty === 'Easy'
-                                    ? '#34d399'
+                                    ? 'var(--text-success)'
                                     : q.difficulty === 'Medium'
-                                    ? '#fbbf24'
-                                    : '#f87171',
+                                    ? 'var(--text-warning)'
+                                    : 'var(--text-danger)',
                                 border: `1px solid ${
                                   q.difficulty === 'Easy'
-                                    ? 'rgba(16, 185, 129, 0.3)'
+                                    ? 'var(--line-success)'
                                     : q.difficulty === 'Medium'
-                                    ? 'rgba(245, 158, 11, 0.3)'
-                                    : 'rgba(239, 68, 68, 0.3)'
+                                    ? 'var(--line-warning)'
+                                    : 'var(--line-danger)'
                                 }`,
                                 textTransform: 'uppercase',
                                 fontFamily: 'monospace',
@@ -431,8 +431,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                             }}
                             onMouseEnter={(e) => {
                               e.currentTarget.style.color = 'var(--accent-danger)';
-                              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.3)';
-                              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)';
+                              e.currentTarget.style.borderColor = 'var(--line-danger)';
+                              e.currentTarget.style.background = 'var(--tint-danger)';
                             }}
                             onMouseLeave={(e) => {
                               e.currentTarget.style.color = 'var(--text-muted)';
@@ -534,7 +534,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                               >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
                                   <strong style={{ color: 'var(--text-primary)' }}>Case #{tcIdx + 1}</strong>
-                                  <span style={{ color: tc.hidden ? '#fbbf24' : '#34d399', fontWeight: 700, fontFamily: 'monospace' }}>
+                                  <span style={{ color: tc.hidden ? 'var(--text-warning)' : 'var(--text-success)', fontWeight: 700, fontFamily: 'monospace' }}>
                                     {tc.hidden ? '🔒 HIDDEN' : '👁️ SAMPLE'}
                                   </span>
                                 </div>
@@ -577,7 +577,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
+            background: 'var(--overlay)',
             backdropFilter: 'blur(8px)',
             display: 'flex',
             alignItems: 'center',
@@ -777,8 +777,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   style={{
                     padding: '8px 16px',
                     borderRadius: 'var(--radius-xs)',
-                    background: 'var(--accent-primary)',
-                    color: '#fff',
+                    background: 'var(--accent-fill)',
+                    color: 'var(--on-accent)',
                     border: 'none',
                     fontSize: 12,
                     fontWeight: 700,

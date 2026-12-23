@@ -52,7 +52,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         className="glass-panel"
         style={{
           padding: '28px 32px',
-          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(6, 182, 212, 0.08) 100%)',
+          background: 'linear-gradient(135deg, var(--tint-indigo) 0%, var(--tint-info) 100%)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -66,12 +66,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              background: 'rgba(99, 102, 241, 0.2)',
+              background: 'var(--tint-indigo)',
               padding: '4px 12px',
               borderRadius: 20,
               fontSize: 12,
               fontWeight: 600,
-              color: '#a5b4fc',
+              color: 'var(--text-indigo)',
               marginBottom: 12,
             }}
           >
@@ -94,13 +94,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               gap: 8,
               padding: '10px 18px',
               borderRadius: 10,
-              background: 'var(--accent-primary)',
-              color: '#fff',
+              background: 'var(--accent-fill)',
+              color: 'var(--on-accent)',
               border: 'none',
               fontWeight: 600,
               fontSize: 13,
               cursor: 'pointer',
-              boxShadow: '0 4px 15px rgba(99, 102, 241, 0.4)',
+              boxShadow: 'var(--card-shadow)',
             }}
           >
             <Users size={16} />
@@ -114,7 +114,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               gap: 8,
               padding: '10px 18px',
               borderRadius: 10,
-              background: 'rgba(255, 255, 255, 0.08)',
+              background: 'var(--surface-subtle)',
               color: 'var(--text-primary)',
               border: '1px solid var(--border-color)',
               fontWeight: 600,
@@ -142,35 +142,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             value: stats.totalCandidates,
             subtitle: `${stats.invitedExams} invited / pending`,
             icon: Users,
-            color: '#6366f1',
+            color: 'var(--text-indigo)',
           },
           {
             title: 'Active Job Openings',
             value: stats.activeJobs,
             subtitle: `${stats.activeAssessments} active assessments`,
             icon: Briefcase,
-            color: '#06b6d4',
+            color: 'var(--text-info)',
           },
           {
             title: 'Completed Submissions',
             value: stats.completedExams,
             subtitle: `Avg score ${stats.averageScore}/100`,
             icon: CheckCircle2,
-            color: '#10b981',
+            color: 'var(--text-success)',
           },
           {
             title: 'AI Proctoring Trust',
             value: `${stats.avgTrustScore}%`,
             subtitle: `${stats.integrityAlertsCount} flagged sessions`,
             icon: ShieldCheck,
-            color: stats.integrityAlertsCount > 0 ? '#f59e0b' : '#10b981',
+            color: stats.integrityAlertsCount > 0 ? 'var(--text-warning)' : 'var(--text-success)',
           },
           {
             title: 'Active Live Exams',
             value: stats.inProgressExams,
             subtitle: 'Real-time telemetry stream',
             icon: Activity,
-            color: '#ec4899',
+            color: 'var(--text-live)',
           },
         ].map((item, idx) => {
           const Icon = item.icon;
@@ -183,7 +183,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     width: 36,
                     height: 36,
                     borderRadius: 8,
-                    background: `${item.color}15`,
+                    background: `color-mix(in srgb, ${item.color} 12%, transparent)`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -244,7 +244,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     justifyContent: 'space-between',
                     padding: '14px 18px',
                     borderRadius: 12,
-                    background: 'rgba(255, 255, 255, 0.02)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
                     transition: 'all 0.15s',
                   }}
@@ -255,7 +255,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         width: 40,
                         height: 40,
                         borderRadius: '50%',
-                        background: 'linear-gradient(135deg, #3b82f6, #6366f1)',
+                        background: 'linear-gradient(135deg, #2563eb, #4f46e5)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -280,7 +280,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
                     {/* Score */}
                     <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 14, fontWeight: 700, color: '#34d399' }}>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-success)' }}>
                         {assignment?.totalScore ?? 90} / 100
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Score (Passed)</div>
@@ -296,9 +296,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         gap: 6,
-                        background: isHighRisk ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                        border: `1px solid ${isHighRisk ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
-                        color: isHighRisk ? '#f87171' : '#34d399',
+                        background: isHighRisk ? 'var(--tint-danger)' : 'var(--tint-success)',
+                        border: `1px solid ${isHighRisk ? 'var(--line-danger)' : 'var(--line-success)'}`,
+                        color: isHighRisk ? 'var(--text-danger)' : 'var(--text-success)',
                       }}
                     >
                       {isHighRisk ? <AlertTriangle size={13} /> : <ShieldCheck size={13} />}
@@ -311,9 +311,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       style={{
                         padding: '7px 14px',
                         borderRadius: 8,
-                        background: 'rgba(99, 102, 241, 0.15)',
-                        border: '1px solid rgba(99, 102, 241, 0.3)',
-                        color: '#a5b4fc',
+                        background: 'var(--tint-indigo)',
+                        border: '1px solid var(--line-indigo)',
+                        color: 'var(--text-indigo)',
                         fontSize: 12,
                         fontWeight: 600,
                         cursor: 'pointer',
@@ -338,8 +338,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="glass-panel scanline-effect"
             style={{
               padding: '20px',
-              border: '1px solid rgba(236, 72, 153, 0.3)',
-              background: 'rgba(236, 72, 153, 0.05)',
+              border: '1px solid var(--line-live)',
+              background: 'var(--tint-live)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -349,34 +349,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     width: 8,
                     height: 8,
                     borderRadius: '50%',
-                    background: '#ec4899',
-                    boxShadow: '0 0 10px #ec4899',
+                    background: 'var(--text-live)',
+                    boxShadow: '0 0 10px var(--text-live)',
                     animation: 'pulse-soft 1.5s infinite',
                   }}
                 />
-                <span style={{ fontSize: 13, fontWeight: 700, color: '#f472b6', textTransform: 'uppercase' }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-live)', textTransform: 'uppercase' }}>
                   Live Exam Telemetry
                 </span>
               </div>
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Real-time</span>
             </div>
 
-            <div style={{ padding: '12px', background: 'rgba(0, 0, 0, 0.3)', borderRadius: 8, marginBottom: 12 }}>
+            <div style={{ padding: '12px', background: 'var(--surface-inset)', borderRadius: 8, marginBottom: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <span style={{ fontWeight: 600, fontSize: 13 }}>Sophia Martinez</span>
-                <span style={{ fontSize: 11, color: '#38bdf8' }}>Exam in progress</span>
+                <span style={{ fontSize: 11, color: 'var(--text-info)' }}>Exam in progress</span>
               </div>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8 }}>
                 Assessment: Full-Stack Algorithmic & Data Structures
               </p>
               <div style={{ display: 'flex', gap: 6 }}>
-                <span style={{ fontSize: 10, padding: '2px 6px', background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', borderRadius: 4 }}>
+                <span style={{ fontSize: 10, padding: '2px 6px', background: 'var(--tint-success)', color: 'var(--text-success)', borderRadius: 4 }}>
                   Camera: Verified
                 </span>
-                <span style={{ fontSize: 10, padding: '2px 6px', background: 'rgba(16, 185, 129, 0.2)', color: '#34d399', borderRadius: 4 }}>
+                <span style={{ fontSize: 10, padding: '2px 6px', background: 'var(--tint-success)', color: 'var(--text-success)', borderRadius: 4 }}>
                   Mic: Active
                 </span>
-                <span style={{ fontSize: 10, padding: '2px 6px', background: 'rgba(99, 102, 241, 0.2)', color: '#a5b4fc', borderRadius: 4 }}>
+                <span style={{ fontSize: 10, padding: '2px 6px', background: 'var(--tint-indigo)', color: 'var(--text-indigo)', borderRadius: 4 }}>
                   Focus: 100%
                 </span>
               </div>
@@ -388,9 +388,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 width: '100%',
                 padding: '9px',
                 borderRadius: 8,
-                background: 'linear-gradient(135deg, #06b6d4, #3b82f6)',
+                background: 'var(--accent-fill)',
                 border: 'none',
-                color: '#fff',
+                color: 'var(--on-accent)',
                 fontSize: 12,
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -412,7 +412,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 style={{
                   padding: '9px 12px',
                   borderRadius: 8,
-                  background: 'rgba(255, 255, 255, 0.04)',
+                  background: 'var(--surface-subtle)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-primary)',
                   fontSize: 12,
@@ -424,16 +424,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }}
               >
                 <span>Launch Alex Chen</span>
-                <code style={{ color: '#818cf8', fontSize: 11 }}>CODE-AC88</code>
+                <code style={{ color: 'var(--text-indigo)', fontSize: 11 }}>CODE-AC88</code>
               </button>
               <button
                 onClick={() => onNavigateTab('candidates')}
                 style={{
                   padding: '9px 12px',
                   borderRadius: 8,
-                  background: 'rgba(99, 102, 241, 0.1)',
-                  border: '1px solid rgba(99, 102, 241, 0.25)',
-                  color: '#a5b4fc',
+                  background: 'var(--tint-indigo)',
+                  border: '1px solid var(--line-indigo)',
+                  color: 'var(--text-indigo)',
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',

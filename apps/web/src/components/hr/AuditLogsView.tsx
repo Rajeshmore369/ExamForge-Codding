@@ -24,7 +24,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ logs }) => {
             <tr
               style={{
                 borderBottom: '1px solid var(--border-color)',
-                background: 'rgba(255, 255, 255, 0.02)',
+                background: 'var(--surface-subtle)',
                 fontSize: 12,
                 color: 'var(--text-muted)',
                 textTransform: 'uppercase',
@@ -66,9 +66,9 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ logs }) => {
                       borderRadius: 4,
                       fontSize: 11,
                       fontWeight: 700,
-                      background: 'rgba(99, 102, 241, 0.15)',
-                      color: '#a5b4fc',
-                      border: '1px solid rgba(99, 102, 241, 0.3)',
+                      background: 'var(--tint-indigo)',
+                      color: 'var(--text-indigo)',
+                      border: '1px solid var(--line-indigo)',
                     }}
                   >
                     {log.action}

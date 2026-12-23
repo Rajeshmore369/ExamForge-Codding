@@ -121,11 +121,11 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
     <div style={{ maxWidth: 880, margin: '0 auto', padding: '36px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Step Header */}
       <div style={{ textAlign: 'center' }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: '#f1f5f9', marginBottom: 4 }}>
+        <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
           Hardware & Sensor Verification
         </h1>
-        <p style={{ fontSize: 13, color: '#94a3b8' }}>
-          Candidate: <strong style={{ color: '#f1f5f9' }}>{candidate.name}</strong> • Assessment: <strong>{assessment.title}</strong> ({assessment.durationMinutes} Mins)
+        <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+          Candidate: <strong style={{ color: 'var(--text-primary)' }}>{candidate.name}</strong> • Assessment: <strong>{assessment.title}</strong> ({assessment.durationMinutes} Mins)
         </p>
       </div>
 
@@ -135,8 +135,8 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
         <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Camera size={16} color="#3b82f6" />
-              <h3 style={{ fontSize: 14, fontWeight: 600, color: '#f1f5f9' }}>Webcam & Alignment</h3>
+              <Camera size={16} color="var(--accent-primary)" />
+              <h3 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>Webcam & Alignment</h3>
             </div>
             <span
               style={{
@@ -144,8 +144,8 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 fontWeight: 600,
                 padding: '2px 8px',
                 borderRadius: 4,
-                background: devicesReady ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: devicesReady ? '#34d399' : '#f87171',
+                background: devicesReady ? 'var(--tint-success)' : 'var(--tint-danger)',
+                color: devicesReady ? 'var(--text-success)' : 'var(--text-danger)',
               }}
             >
               {devicesReady ? 'CAMERA ON' : 'REQUIRED'}
@@ -225,7 +225,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
             )}
           </div>
 
-          <p style={{ fontSize: 12, color: '#64748b' }}>
+          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             Sit so that your face is inside the frame, with light in front of you. You need to be visible during the whole test.
           </p>
         </div>
@@ -234,26 +234,26 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Sensor checks */}
           <div className="glass-panel" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h3 style={{ fontSize: 13, fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase' }}>
+            <h3 style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
               Sensor Checklist
             </h3>
 
             {/* Mic Meter */}
-            <div style={{ padding: 10, borderRadius: 6, background: '#0e131d', border: '1px solid #1e293b' }}>
+            <div style={{ padding: 10, borderRadius: 6, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500 }}>
-                  <Mic size={14} color="#3b82f6" /> Microphone Input
+                  <Mic size={14} color="var(--accent-primary)" /> Microphone Input
                 </div>
-                <span style={{ fontSize: 11, color: devicesReady && heardSound ? '#34d399' : '#fbbf24', fontWeight: 600 }}>
+                <span style={{ fontSize: 11, color: devicesReady && heardSound ? 'var(--text-success)' : 'var(--text-warning)', fontWeight: 600 }}>
                   {!devicesReady ? 'Required' : heardSound ? 'Working' : 'No sound yet. Say something.'}
                 </span>
               </div>
-              <div style={{ height: 4, background: '#1e293b', borderRadius: 2, overflow: 'hidden' }}>
+              <div style={{ height: 4, background: 'var(--bg-active)', borderRadius: 2, overflow: 'hidden' }}>
                 <div
                   style={{
                     height: '100%',
                     width: `${micLevel}%`,
-                    background: '#10b981',
+                    background: 'var(--accent-success)',
                     transition: 'width 0.15s ease',
                   }}
                 />
@@ -261,19 +261,19 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
             </div>
 
             {/* Latency */}
-            <div style={{ padding: 10, borderRadius: 6, background: '#0e131d', border: '1px solid #1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: 10, borderRadius: 6, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500 }}>
-                <Wifi size={14} color="#0ea5e9" /> Network Latency
+                <Wifi size={14} color="var(--text-info)" /> Network Latency
               </div>
-              <span style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>{latency === null ? 'Not measured' : `${latency} ms`}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-success)', fontWeight: 600 }}>{latency === null ? 'Not measured' : `${latency} ms`}</span>
             </div>
 
             {/* Browser Environment */}
-            <div style={{ padding: 10, borderRadius: 6, background: '#0e131d', border: '1px solid #1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ padding: 10, borderRadius: 6, background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 500 }}>
-                <Monitor size={14} color="#6366f1" /> Browser Assessment Environment
+                <Monitor size={14} color="var(--text-indigo)" /> Browser Assessment Environment
               </div>
-              <span style={{ fontSize: 11, color: browserValid === false ? '#f87171' : '#34d399', fontWeight: 600 }}>
+              <span style={{ fontSize: 11, color: browserValid === false ? 'var(--text-danger)' : 'var(--text-success)', fontWeight: 600 }}>
                 {browserValid === false ? 'Not supported. Use a current Chrome, Edge, Firefox or Safari.' : 'Supported'}
               </span>
             </div>
@@ -281,10 +281,10 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
 
           {/* Assessment Integrity Notice */}
           <div className="glass-panel" style={{ padding: '16px' }}>
-            <h4 style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <ShieldCheck size={15} color="#2563eb" /> Integrity & Strike Policy
+            <h4 style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <ShieldCheck size={15} color="var(--accent-primary)" /> Integrity & Strike Policy
             </h4>
-            <ul style={{ fontSize: 12, color: '#94a3b8', paddingLeft: 16, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <ul style={{ fontSize: 12, color: 'var(--text-secondary)', paddingLeft: 16, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 3 }}>
               <li>Your camera and microphone stay on until you finish. They are checked on your own device, and no video or sound is recorded.</li>
               <li>When something needs review, such as no face or a second face, one still picture is sent to the hiring team. Pictures are deleted 1 day after they are taken.</li>
               <li>Leaving this page, pasting outside text, opening developer tools or turning the camera off gives a warning. <strong>{MAX_STRIKES} warnings end the exam.</strong></li>
@@ -298,7 +298,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 gap: 8,
                 fontSize: 12,
                 fontWeight: 500,
-                color: '#f1f5f9',
+                color: 'var(--text-primary)',
                 cursor: 'pointer',
               }}
             >
@@ -306,7 +306,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
                 type="checkbox"
                 checked={agreedToRules}
                 onChange={(e) => setAgreedToRules(e.target.checked)}
-                style={{ width: 15, height: 15, cursor: 'pointer', accentColor: '#2563eb' }}
+                style={{ width: 15, height: 15, cursor: 'pointer', accentColor: 'var(--accent-primary)' }}
               />
               I agree to adhere to all assessment integrity regulations
             </label>
@@ -314,7 +314,7 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
         </div>
       </div>
 
-      {startError && <p role="alert" style={{ textAlign: 'center', fontSize: 13, color: '#f87171' }}>{startError}</p>}
+      {startError && <p role="alert" style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-danger)' }}>{startError}</p>}
 
       {/* Start Button */}
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
@@ -327,8 +327,8 @@ export const ExamPreCheckView: React.FC<ExamPreCheckViewProps> = ({
             gap: 8,
             padding: '12px 28px',
             borderRadius: 8,
-            background: canStart ? '#2563eb' : '#1e293b',
-            color: canStart ? '#fff' : '#64748b',
+            background: canStart ? 'var(--accent-fill)' : 'var(--bg-active)',
+            color: canStart ? 'var(--on-accent)' : 'var(--text-muted)',
             border: 'none',
             fontWeight: 600,
             fontSize: 14,

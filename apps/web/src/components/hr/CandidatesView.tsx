@@ -123,13 +123,13 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               gap: 8,
               padding: '10px 18px',
               borderRadius: 10,
-              background: 'var(--accent-primary)',
-              color: '#fff',
+              background: 'var(--accent-fill)',
+              color: 'var(--on-accent)',
               border: 'none',
               fontWeight: 600,
               fontSize: 13,
               cursor: 'pointer',
-              boxShadow: '0 4px 15px rgba(99, 102, 241, 0.4)',
+              boxShadow: 'var(--card-shadow)',
             }}
           >
             <Plus size={16} /> Add Candidate
@@ -160,7 +160,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               width: '100%',
               background: 'transparent',
               border: 'none',
-              color: '#fff',
+              color: 'var(--text-primary)',
               fontSize: 14,
               outline: 'none',
             }}
@@ -181,8 +181,8 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 fontWeight: 600,
                 border: 'none',
                 cursor: 'pointer',
-                background: statusFilter === st ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.05)',
-                color: statusFilter === st ? '#fff' : 'var(--text-secondary)',
+                background: statusFilter === st ? 'var(--accent-fill)' : 'var(--surface-subtle)',
+                color: statusFilter === st ? 'var(--on-accent)' : 'var(--text-secondary)',
               }}
             >
               {st}
@@ -198,7 +198,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
             <tr
               style={{
                 borderBottom: '1px solid var(--border-color)',
-                background: 'rgba(255, 255, 255, 0.02)',
+                background: 'var(--surface-subtle)',
                 fontSize: 12,
                 color: 'var(--text-muted)',
                 textTransform: 'uppercase',
@@ -240,7 +240,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           width: 36,
                           height: 36,
                           borderRadius: '50%',
-                          background: 'linear-gradient(135deg, #6366f1, #06b6d4)',
+                          background: 'linear-gradient(135deg, #4f46e5, #0369a1)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -255,7 +255,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           .join('')}
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: '#fff' }}>{cand.name}</div>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{cand.name}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{cand.email}</div>
                       </div>
                     </div>
@@ -277,27 +277,27 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         textTransform: 'uppercase',
                         background:
                           cand.status === 'COMPLETED'
-                            ? 'rgba(16, 185, 129, 0.15)'
+                            ? 'var(--tint-success)'
                             : cand.status === 'IN_PROGRESS'
-                            ? 'rgba(6, 182, 212, 0.15)'
+                            ? 'var(--tint-info)'
                             : cand.status === 'INVITED'
-                            ? 'rgba(99, 102, 241, 0.15)'
-                            : 'rgba(255, 255, 255, 0.05)',
+                            ? 'var(--tint-indigo)'
+                            : 'var(--surface-subtle)',
                         color:
                           cand.status === 'COMPLETED'
-                            ? '#34d399'
+                            ? 'var(--text-success)'
                             : cand.status === 'IN_PROGRESS'
-                            ? '#22d3ee'
+                            ? 'var(--text-info)'
                             : cand.status === 'INVITED'
-                            ? '#a5b4fc'
+                            ? 'var(--text-indigo)'
                             : 'var(--text-secondary)',
                         border: `1px solid ${
                           cand.status === 'COMPLETED'
-                            ? 'rgba(16, 185, 129, 0.3)'
+                            ? 'var(--line-success)'
                             : cand.status === 'IN_PROGRESS'
-                            ? 'rgba(6, 182, 212, 0.3)'
+                            ? 'var(--line-info)'
                             : cand.status === 'INVITED'
-                            ? 'rgba(99, 102, 241, 0.3)'
+                            ? 'var(--line-indigo)'
                             : 'var(--border-color)'
                         }`,
                       }}
@@ -313,10 +313,10 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         <code
                           style={{
                             padding: '4px 8px',
-                            background: 'rgba(0, 0, 0, 0.3)',
+                            background: 'var(--surface-inset)',
                             border: '1px solid var(--border-color)',
                             borderRadius: 6,
-                            color: '#818cf8',
+                            color: 'var(--text-indigo)',
                             fontSize: 12,
                             fontWeight: 700,
                           }}
@@ -329,7 +329,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           style={{
                             background: 'transparent',
                             border: 'none',
-                            color: copiedCode === assignment?.secretCode ? '#34d399' : 'var(--text-muted)',
+                            color: copiedCode === assignment?.secretCode ? 'var(--text-success)' : 'var(--text-muted)',
                             cursor: 'pointer',
                           }}
                         >
@@ -345,14 +345,14 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   <td style={{ padding: '16px 16px' }}>
                     {isCompleted ? (
                       <div>
-                        <div style={{ fontWeight: 700, color: '#34d399', fontSize: 14 }}>
+                        <div style={{ fontWeight: 700, color: 'var(--text-success)', fontSize: 14 }}>
                           {assignment?.totalScore ?? 0} points
                         </div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>See report</div>
                       </div>
                     ) : isInProgress ? (
-                      <div style={{ color: '#38bdf8', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#38bdf8' }} />
+                      <div style={{ color: 'var(--text-info)', fontSize: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--text-info)' }} />
                         Testing in progress
                       </div>
                     ) : (
@@ -372,9 +372,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           borderRadius: 6,
                           fontSize: 11,
                           fontWeight: 700,
-                          background: isHighRisk ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                          color: isHighRisk ? '#f87171' : '#34d399',
-                          border: `1px solid ${isHighRisk ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
+                          background: isHighRisk ? 'var(--tint-danger)' : 'var(--tint-success)',
+                          color: isHighRisk ? 'var(--text-danger)' : 'var(--text-success)',
+                          border: `1px solid ${isHighRisk ? 'var(--line-danger)' : 'var(--line-success)'}`,
                         }}
                       >
                         {isHighRisk ? <AlertTriangle size={12} /> : <ShieldCheck size={12} />}
@@ -394,9 +394,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           style={{
                             padding: '6px 12px',
                             borderRadius: 6,
-                            background: 'rgba(99, 102, 241, 0.15)',
-                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                            color: '#a5b4fc',
+                            background: 'var(--tint-indigo)',
+                            border: '1px solid var(--line-indigo)',
+                            color: 'var(--text-indigo)',
                             fontSize: 12,
                             fontWeight: 600,
                             cursor: 'pointer',
@@ -414,9 +414,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           style={{
                             padding: '6px 12px',
                             borderRadius: 6,
-                            background: 'linear-gradient(135deg, #06b6d4, #3b82f6)',
+                            background: 'var(--accent-fill)',
                             border: 'none',
-                            color: '#fff',
+                            color: 'var(--on-accent)',
                             fontSize: 12,
                             fontWeight: 600,
                             cursor: 'pointer',
@@ -437,9 +437,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                           style={{
                             padding: '6px 12px',
                             borderRadius: 6,
-                            background: 'rgba(99, 102, 241, 0.15)',
-                            border: '1px solid rgba(99, 102, 241, 0.3)',
-                            color: '#a5b4fc',
+                            background: 'var(--tint-indigo)',
+                            border: '1px solid var(--line-indigo)',
+                            color: 'var(--text-indigo)',
                             fontSize: 12,
                             fontWeight: 600,
                             cursor: 'pointer',
@@ -467,7 +467,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
+            background: 'var(--overlay)',
             backdropFilter: 'blur(8px)',
             display: 'flex',
             alignItems: 'center',
@@ -476,7 +476,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
             padding: 20,
           }}
         >
-          <div className="glass-panel" style={{ width: '100%', maxWidth: 480, padding: 28, background: '#111827' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: 480, padding: 28, background: 'var(--bg-card)' }}>
             <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Add Candidate to Pipeline</h2>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Add applicant details to trigger eligibility screening and coding assessment.
@@ -495,9 +495,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 />
@@ -515,9 +515,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 />
@@ -534,9 +534,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: 'rgba(255, 255, 255, 0.05)',
+                    background: 'var(--surface-subtle)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 />
@@ -551,9 +551,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#1f2937',
+                    background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 >
@@ -588,9 +588,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   style={{
                     padding: '10px 20px',
                     borderRadius: 8,
-                    background: 'var(--accent-primary)',
+                    background: 'var(--accent-fill)',
                     border: 'none',
-                    color: '#fff',
+                    color: 'var(--on-accent)',
                     fontWeight: 600,
                     fontSize: 13,
                     cursor: 'pointer',
@@ -610,7 +610,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
+            background: 'var(--overlay)',
             backdropFilter: 'blur(8px)',
             display: 'flex',
             alignItems: 'center',
@@ -619,7 +619,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
             padding: 20,
           }}
         >
-          <div className="glass-panel" style={{ width: '100%', maxWidth: 500, padding: 28, background: '#111827' }}>
+          <div className="glass-panel" style={{ width: '100%', maxWidth: 500, padding: 28, background: 'var(--bg-card)' }}>
             <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Assign Assessment & Generate Secret Code</h2>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Generate an exam access code for <strong>{selectedCandidate.name}</strong> and initialize proctoring session.
@@ -635,9 +635,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#1f2937',
+                    background: 'var(--bg-input)',
                     border: '1px solid var(--border-color)',
-                    color: '#fff',
+                    color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 >
@@ -649,8 +649,8 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 </select>
               </div>
 
-              <div style={{ padding: 14, background: 'rgba(99, 102, 241, 0.1)', borderRadius: 8, border: '1px solid rgba(99, 102, 241, 0.25)' }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#a5b4fc', marginBottom: 4 }}>
+              <div style={{ padding: 14, background: 'var(--tint-indigo)', borderRadius: 8, border: '1px solid var(--line-indigo)' }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-indigo)', marginBottom: 4 }}>
                   ✉️ Automated Dispatch Notification
                 </div>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -681,9 +681,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   style={{
                     padding: '10px 20px',
                     borderRadius: 8,
-                    background: 'var(--accent-primary)',
+                    background: 'var(--accent-fill)',
                     border: 'none',
-                    color: '#fff',
+                    color: 'var(--on-accent)',
                     fontWeight: 600,
                     fontSize: 13,
                     cursor: 'pointer',

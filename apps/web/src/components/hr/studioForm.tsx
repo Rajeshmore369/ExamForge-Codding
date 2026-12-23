@@ -29,9 +29,9 @@ export const plainButton: React.CSSProperties = {
 };
 export const primaryButton: React.CSSProperties = {
   ...plainButton,
-  background: 'var(--accent-primary)',
+  background: 'var(--accent-fill)',
   border: 'none',
-  color: '#fff',
+  color: 'var(--on-accent)',
   fontWeight: 700,
 };
 
@@ -61,7 +61,7 @@ export const StudioModal: React.FC<{ title: string; width: number; onClose: () =
     style={{
       position: 'fixed',
       inset: 0,
-      background: 'rgba(0, 0, 0, 0.75)',
+      background: 'var(--overlay)',
       backdropFilter: 'blur(8px)',
       display: 'flex',
       alignItems: 'center',
