@@ -23,7 +23,8 @@ let hr = '';
 const PASSWORD = 'test-only-password-123';
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
 
-async function call(path: string, body: unknown, as: string, method = 'POST', agent = 'test') {
+let agent = 'test'; // The browser that requests say they come from
+async function call(path: string, body: unknown, as: string, method = 'POST') {
   const res = await fetch(BASE + path, {
     method,
     headers: { 'Content-Type': 'application/json', Cookie: as, 'User-Agent': agent },
@@ -35,13 +36,13 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const report = async (candidateId: string) =>
   (await call(`/reports/candidates/${candidateId}`, undefined, hr, 'GET')).body.data;
 
-async function begin(candidateId: string, durationMinutes = 60, agent?: string) {
+async function begin(candidateId: string, durationMinutes = 60) {
   const asm = await call('/assessments', { title: 'T', durationMinutes }, hr);
   const [{ secretCode }] = (await call(`/assessments/${asm.body.data.id}/assign`, { candidateIds: [candidateId] }, hr)).body.data;
   const entered = await call('/exam/authenticate', { secretCode }, '');
   const as = entered.cookie;
   const id = entered.body.data.session.id as string;
-  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, latency: 20 }, as, 'POST', agent);
+  await call('/exam/precheck', { sessionId: id, camera: true, microphone: true, browser: true, latency: 20 }, as);
   await call('/exam/start', { sessionId: id }, as);
   return {
     secretCode,
@@ -128,14 +129,16 @@ test('an event that is sent again after a lost answer counts once', async () => 
 });
 
 test('the report says when the exam was taken on a phone', async () => {
-  for (const [candidateId, agent, phone] of [
+  for (const [candidateId, browser, phone] of [
     ['cand_1', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1', true],
     ['cand_2', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36', false],
   ] as const) {
-    const exam = await begin(candidateId, 60, agent);
+    agent = browser;
+    const exam = await begin(candidateId);
     await exam.finish();
     assert.equal((await report(candidateId)).session.hardwareChecks.phone, phone);
   }
+  agent = 'test';
 });
 
 test('face and voice signals never give strikes, and their effect is limited', async () => {
