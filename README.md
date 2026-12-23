@@ -8,7 +8,7 @@ Professional monorepo foundation for a multi-tenant recruitment SaaS platform wi
 - `apps/worker` — asynchronous evaluation/proctoring jobs
 - `apps/runner` — runs candidate code in throwaway Docker containers
 - `packages/shared` — shared types/contracts
-- `prisma` — PostgreSQL schema
+- `apps/api/migrations` — PostgreSQL tables
 - `infra/docker` — local infrastructure
 - `docs` — PRD, TRD, API/security/runbooks
 
@@ -21,13 +21,25 @@ Company → HR → Job/Criteria → Candidates → Assessment → Assignment/Sec
 3. Run `docker compose -f infra/docker/docker-compose.yml up -d`.
 4. Run `pnpm install`.
    Then run `docker pull node:22-alpine` and `docker pull python:3.13-alpine` for the code runner.
-5. Run `pnpm db:generate` and `pnpm db:migrate`.
-6. Run `pnpm dev`.
-7. Sign in at http://localhost:3000 as `sarah.jenkins@nexuscloud.io` (HR manager) or `alex.recruiter@nexuscloud.io` (recruiter). The API prints the demo password on start unless `SEED_PASSWORD` is set.
+5. Run `pnpm dev`.
+6. Sign in at http://localhost:3000 as `sarah.jenkins@nexuscloud.io` (HR manager) or `alex.recruiter@nexuscloud.io` (recruiter). The API creates this demo data in an empty database. It prints the demo password once, unless `SEED_PASSWORD` is set.
 
-Run `pnpm test` for the login and access tests.
+Run `pnpm test` for the API tests. Set `TEST_DATABASE_URL` to a PostgreSQL server to run them against a database as well,
+for example `postgresql://postgres:postgres@localhost:5432/postgres`. They make their own databases and remove them.
 
 The repository is intentionally production-oriented but the AI models, email provider, object storage credentials, and hardened sandbox runtime must be configured before production use.
+
+## Data
+
+The API keeps its data in the PostgreSQL database at `DATABASE_URL` and updates the tables itself when it starts. A change
+is saved before it is confirmed. Sign-ins, running exams and typed code survive a restart. Production does not start
+without `DATABASE_URL`, and begins with an empty database: register a company to create the first account.
+
+- Run one API at a time. All records except camera pictures are also held in memory. A second API takes over the database
+  and the first one stops.
+- Treat the connection string as a password. Keep it in the host's secret settings, and use TLS.
+- Turn on automatic backups with the database provider. The database holds candidates' names, code and camera pictures.
+- Nothing is deleted automatically yet.
 
 ## Code runner
 

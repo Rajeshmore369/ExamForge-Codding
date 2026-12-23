@@ -3,6 +3,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import { removeDatabases, testEnvironment } from './environment';
 
 // A stand-in for apps/runner. Code containing "good" returns [0, 2], which is the right answer to one sample of q_1.
 const PORT = 4313;
@@ -63,6 +64,7 @@ before(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
     env: {
       ...process.env,
+      ...(await testEnvironment()),
       PORT: String(PORT),
       SEED_PASSWORD: PASSWORD,
       RUNNER_URL: `http://127.0.0.1:${(runner.address() as AddressInfo).port}`,
@@ -75,8 +77,9 @@ before(async () => {
   }
   hr = (await call('/auth/login', { email: 'sarah.jenkins@nexuscloud.io', password: PASSWORD }, '')).cookie;
 });
-after(() => {
+after(async () => {
   server.kill();
+  await removeDatabases();
   runner.close();
 });
 

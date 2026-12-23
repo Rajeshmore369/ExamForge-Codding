@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { Company, ExamSession, User, UserRole } from '@platform/shared';
-import { db } from './db';
+import { db, Login } from './db';
 import { isProduction, webOrigin } from './env';
 
 export const STAFF_COOKIE = 'staff_session';
@@ -12,9 +12,10 @@ const EXAM_TTL_MS = 12 * 60 * 60 * 1000;
 // ---------------- Sessions ----------------
 // Only a hash of each token is kept, so the store never holds a usable credential.
 class SessionStore {
-  private sessions = new Map<string, { subjectId: string; expiresAt: number }>();
-
-  constructor(private ttlMs: number) {}
+  constructor(
+    private kind: Login['kind'],
+    private ttlMs: number,
+  ) {}
 
   private key(token: string) {
     return createHash('sha256').update(token).digest('hex');
@@ -22,25 +23,24 @@ class SessionStore {
 
   create(subjectId: string): string {
     const now = Date.now();
-    for (const [key, session] of this.sessions) if (session.expiresAt <= now) this.sessions.delete(key);
+    for (const [key, login] of db.logins) if (login.expiresAt <= now) db.logins.delete(key);
     const token = randomBytes(32).toString('base64url');
-    this.sessions.set(this.key(token), { subjectId, expiresAt: now + this.ttlMs });
+    db.logins.set(this.key(token), { kind: this.kind, subjectId, expiresAt: now + this.ttlMs });
     return token;
   }
 
   find(token: string | undefined): string | undefined {
-    if (!token) return undefined;
-    const session = this.sessions.get(this.key(token));
-    return session && session.expiresAt > Date.now() ? session.subjectId : undefined;
+    const login = token && db.logins.get(this.key(token));
+    return login && login.kind === this.kind && login.expiresAt > Date.now() ? login.subjectId : undefined;
   }
 
   revoke(token: string | undefined) {
-    if (token) this.sessions.delete(this.key(token));
+    if (token && db.logins.has(this.key(token))) db.logins.delete(this.key(token));
   }
 }
 
-const staffSessions = new SessionStore(STAFF_TTL_MS);
-const examSessions = new SessionStore(EXAM_TTL_MS);
+const staffSessions = new SessionStore('staff', STAFF_TTL_MS);
+const examSessions = new SessionStore('exam', EXAM_TTL_MS);
 
 function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.cookie ?? '').split(';')) {
