@@ -45,7 +45,7 @@ GET /api/v1/proctoring/:sessionId/timeline
 
 Five strikes end the exam. Only events the browser knows for certain give a strike: leaving the page, outside paste or copy, developer tools, and a camera or microphone that stops. Face and voice signals can be wrong, so they only lower the trust score, up to a limit, for a person to review. All of these signals come from the candidate's own browser and can be forged. An event can carry an `eventId` (a UUID), and the same `eventId` counts once.
 
-Candidates can use a phone. Leaving the page, which includes answering a call or locking the screen, is one strike there too, and the camera gets a few seconds to come back afterwards. On touch screens, losing focus counts after 2 seconds instead of 0.3, because brushing the notification bar takes focus. A phone keyboard's own paste button sends no paste event, so only pastes over 80 characters are noticed. The report says when a phone was used.
+Candidates can use a phone, unless `phonesAllowed` is false on the test (`PATCH /api/v1/assessments/{id}`). Then phones and tablets get `403 PHONE_NOT_ALLOWED`. The browser says what it is, so this can be got around. Leaving the page, which includes answering a call or locking the screen, is one strike there too, and the camera gets a few seconds to come back afterwards. On touch screens, losing focus counts after 2 seconds instead of 0.3, because brushing the notification bar takes focus. A phone keyboard's own paste button sends no paste event, so only pastes over 80 characters are noticed. The report says when a phone was used.
 
 ## Reports
 GET /api/v1/reports/candidates/:id

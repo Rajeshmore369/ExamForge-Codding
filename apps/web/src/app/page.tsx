@@ -318,6 +318,10 @@ export default function Home() {
                   await api.addFromBank(asmId, ids);
                   await loadData();
                 }}
+                onSetPhonesAllowed={async (asmId, allowed) => {
+                  await api.setPhonesAllowed(asmId, allowed);
+                  await loadData();
+                }}
                 onRemoveQuestion={async (asmId, qId) => {
                   await api.removeQuestion(asmId, qId);
                   loadData();

@@ -21,12 +21,13 @@ import {
   isMcq,
   MAX_STRIKES,
 } from '@platform/shared';
+import { isTouchDevice } from '../../lib/device';
 import { QuestionText } from '../QuestionText';
 import { McqAnswerPanel } from './McqAnswerPanel';
 import { useChoices } from './useChoices';
 import { ExamLanguage, useDrafts } from './useDrafts';
 import { CodeKeys } from './CodeKeys';
-import { isTouchDevice, useProctoring } from './useProctoring';
+import { useProctoring } from './useProctoring';
 
 const LANGUAGES: [ExamLanguage, string][] = [
   ['javascript', 'JavaScript'],

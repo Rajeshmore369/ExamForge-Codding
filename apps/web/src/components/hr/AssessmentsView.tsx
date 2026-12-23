@@ -15,8 +15,21 @@ interface AssessmentsViewProps {
   onCreateAssessment: (asm: NewAssessment) => Promise<Assessment>;
   onAddQuestion: (assessmentId: string, q: NewQuestion) => Promise<void>;
   onAddFromBank: (assessmentId: string, questionIds: string[]) => Promise<void>;
+  onSetPhonesAllowed: (assessmentId: string, allowed: boolean) => Promise<void>;
   onRemoveQuestion?: (assessmentId: string, questionId: string) => Promise<void>;
 }
+
+const AllowPhones: React.FC<{ checked: boolean; disabled: boolean; onChange: (allowed: boolean) => void }> = ({ checked, disabled, onChange }) => (
+  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer' }}>
+    <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} style={{ width: 16, height: 16, marginTop: 2, accentColor: 'var(--accent-primary)' }} />
+    <span>
+      <strong>Allow phones</strong>
+      <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>
+        {checked ? 'Students can use a phone, a tablet or a computer.' : 'Students need a laptop or a computer. Phones and tablets are refused.'}
+      </span>
+    </span>
+  </label>
+);
 
 export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   assessments,
@@ -24,6 +37,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   onCreateAssessment,
   onAddQuestion,
   onAddFromBank,
+  onSetPhonesAllowed,
   onRemoveQuestion,
 }) => {
   const [selectedAsmId, setSelectedAsmId] = useState(assessments[0]?.id || '');
@@ -40,6 +54,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [passingScore, setPassingScore] = useState(70);
   const [jobId, setJobId] = useState(jobs[0]?.id || '');
 
+  const [phonesAllowed, setPhonesAllowed] = useState(true);
+  const [savingPhones, setSavingPhones] = useState(false);
   const [templateId, setTemplateId] = useState('');
 
   const [loading, setLoading] = useState(false);
@@ -66,16 +82,31 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         passingScore: Number(passingScore),
         jobId,
         questionBankIds: template?.questionIds ?? [],
+        phonesAllowed,
       });
       setSelectedAsmId(created.id);
       setShowCreateAsmModal(false);
       setAsmTitle('');
       setAsmDesc('');
       setTemplateId('');
+      setPhonesAllowed(true);
     } catch (err) {
       setError(errorText(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSetPhones = async (allowed: boolean) => {
+    if (!currentAsm) return;
+    setSavingPhones(true);
+    setError(null);
+    try {
+      await onSetPhonesAllowed(currentAsm.id, allowed);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setSavingPhones(false);
     }
   };
 
@@ -256,6 +287,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     <Layers size={13} color="var(--accent-indigo)" /> {currentAsm.questions.filter(isMcq).length} MCQ, {currentAsm.questions.filter((q) => !isMcq(q)).length} coding
                   </span>
                 </div>
+                <AllowPhones checked={currentAsm.phonesAllowed !== false} disabled={savingPhones} onChange={(allowed) => void handleSetPhones(allowed)} />
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
@@ -752,6 +784,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   ))}
                 </select>
               </div>
+
+              <AllowPhones checked={phonesAllowed} disabled={loading} onChange={setPhonesAllowed} />
 
               <FormError message={error} />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>

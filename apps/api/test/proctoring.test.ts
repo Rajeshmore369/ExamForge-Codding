@@ -141,6 +141,47 @@ test('the report says when the exam was taken on a phone', async () => {
   agent = 'test';
 });
 
+test('a test with phones turned off refuses phones, and staff can change that at any time', async () => {
+  const PHONE = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36';
+  const make = (over = {}) => call('/assessments', { title: 'No phones', ...over }, hr).then((r) => r.body.data);
+  assert.equal((await make()).phonesAllowed, true);
+  const { id } = await make({ phonesAllowed: false });
+  const allow = (phonesAllowed: unknown, as = hr) => call(`/assessments/${id}`, { phonesAllowed }, as, 'PATCH');
+  const [{ secretCode }] = (await call(`/assessments/${id}/assign`, { candidateIds: ['cand_6'] }, hr)).body.data;
+  const enter = async (browser: string, over = {}) => {
+    agent = browser;
+    const entered = await call('/exam/authenticate', { secretCode, ...over }, '');
+    agent = 'test';
+    return entered;
+  };
+
+  for (const refused of [await enter(PHONE), await enter('test', { phone: true })]) {
+    assert.deepEqual([refused.status, refused.body.error.code, refused.cookie], [403, 'PHONE_NOT_ALLOWED', '']);
+  }
+  const laptop = await enter('test');
+  assert.equal(laptop.status, 200);
+  const sessionId = laptop.body.data.session.id;
+  const check = (over = {}) =>
+    call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true, ...over }, laptop.cookie);
+  assert.equal((await check({ phone: true })).body.error.code, 'PHONE_NOT_ALLOWED');
+
+  assert.equal((await allow(true, '')).status, 401);
+  assert.equal((await allow('yes')).status, 400);
+  assert.equal((await allow(true)).body.data.phonesAllowed, true);
+  // An exam that is running on a phone goes on there when staff turn phones off again.
+  assert.equal((await enter(PHONE)).status, 200);
+  await allow(false);
+  assert.equal((await enter(PHONE)).status, 403);
+  await allow(true);
+  const phone = await enter(PHONE);
+  agent = PHONE;
+  await call('/exam/precheck', { sessionId, camera: true, microphone: true, browser: true }, phone.cookie);
+  agent = 'test';
+  await call('/exam/start', { sessionId }, phone.cookie);
+  await allow(false);
+  assert.equal((await enter(PHONE)).status, 200);
+});
+
 test('face and voice signals never give strikes, and their effect is limited', async () => {
   const exam = await begin('cand_5');
   let last: any;
