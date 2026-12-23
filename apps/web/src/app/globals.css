@@ -363,6 +363,10 @@ h3 {
 .offline { color: var(--text-danger); font-size: 14px; font-weight: 600; }
 
 .side-by-side { display: grid; gap: 16px; }
+@media (min-width: 821px) {
+  .exam-editor { min-height: 0; overflow: hidden; }
+}
+.list td > span { white-space: nowrap; }
 .list { min-width: 860px; }
 .list button, .btn { white-space: nowrap; }
 

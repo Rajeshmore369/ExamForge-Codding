@@ -614,7 +614,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>Create New Assessment</h3>
+              <h3 style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-primary)' }}>Create a test</h3>
               <button
                 onClick={() => setShowCreateAsmModal(false)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
@@ -666,11 +666,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               </div>
 
               <div>
-                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Assessment Title</label>
+                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Test name</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Backend Lead Coding Benchmark"
+                  placeholder="e.g. Backend developer test"
                   value={asmTitle}
                   onChange={(e) => setAsmTitle(e.target.value)}
                   style={{
@@ -708,7 +708,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div>
-                  <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Duration (Minutes)</label>
+                  <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Time limit (minutes)</label>
                   <input
                     type="number"
                     value={duration}
@@ -726,7 +726,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Passing Score (%)</label>
+                  <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Score needed to pass (%)</label>
                   <input
                     type="number"
                     value={passingScore}
@@ -746,7 +746,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
               </div>
 
               <div>
-                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Associate with Job Posting</label>
+                <label style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' }}>Job</label>
                 <select
                   value={jobId}
                   onChange={(e) => setJobId(e.target.value)}
@@ -802,7 +802,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     fontWeight: 700,
                   }}
                 >
-                  {loading ? 'Creating...' : 'Create Assessment'}
+                  {loading ? 'Creating...' : 'Create test'}
                 </button>
               </div>
             </form>

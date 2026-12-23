@@ -280,7 +280,7 @@ export const JobsView: React.FC<JobsViewProps> = ({
 
               <div>
                 <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
-                  Minimum Passing Score (%)
+                  Score needed to pass (%)
                 </label>
                 <input
                   type="number"

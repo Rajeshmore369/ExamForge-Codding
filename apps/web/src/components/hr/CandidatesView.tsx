@@ -163,7 +163,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
 
         <div style={{ display: 'flex', gap: 12 }}>
           <button onClick={() => setShowImportModal(true)} style={secondaryButton}>
-            <Upload size={16} /> Add Many
+            <Upload size={16} /> Add many
           </button>
           <button
             onClick={() => setShowAddModal(true)}
@@ -182,7 +182,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               boxShadow: 'var(--card-shadow)',
             }}
           >
-            <Plus size={16} /> Add Candidate
+            <Plus size={16} /> Add a candidate
           </button>
         </div>
       </div>
@@ -217,7 +217,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <Filter size={15} color="var(--text-muted)" />
           <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Status:</span>
           {['ALL', 'INVITED', 'IN_PROGRESS', 'COMPLETED', 'ELIGIBLE'].map((st) => (
@@ -714,7 +714,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           }}
         >
           <div className="glass-panel" style={{ width: '100%', maxWidth: 500, padding: 28, background: 'var(--bg-card)' }}>
-            <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Assign Assessment & Generate Secret Code</h2>
+            <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Choose a test and make an exam code</h2>
             <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Invite <strong>{inviting.length === 1 ? inviting[0].name : `${inviting.length} candidates`}</strong>. Each person gets
               their own secret code, which works for 7 days.
@@ -722,7 +722,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Choose Assessment</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Test</label>
                 <select
                   value={selectedAssessmentId}
                   onChange={(e) => setChosenAssessmentId(e.target.value)}
