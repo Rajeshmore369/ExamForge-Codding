@@ -17,6 +17,9 @@ const MAX_IMAGES = 100;
 const MAX_IMAGE_LENGTH = 200_000;
 const MAX_GAPS = 200;
 const MIN_TRUST = 10;
+/** Camera pictures are deleted this long after they were taken. The record of what happened stays. */
+export const PICTURE_LIFETIME_MS = 24 * 60 * 60_000;
+const PICTURE_CHECK_MS = 60_000;
 
 type Counter = keyof ProctoringSession['violationsCount'];
 interface Rule {
@@ -117,7 +120,7 @@ export function recordEvent(session: ExamSession, input: z.infer<typeof proctori
   db.examSessions.save(session.id);
 
   if (proctoring.events.length < MAX_EVENTS) {
-    const hasRoom = proctoring.events.filter((e) => e.evidenceUrl || e.hasEvidence).length < MAX_IMAGES;
+    const hasRoom = proctoring.events.filter((e) => e.evidenceUrl || e.hasEvidence || e.evidenceDeletedAt).length < MAX_IMAGES;
     proctoring.events.push({
       id: `pe_${randomUUID()}`,
       proctoringSessionId: proctoring.id,
@@ -133,6 +136,16 @@ export function recordEvent(session: ExamSession, input: z.infer<typeof proctori
     });
   }
   return proctoring.strikes;
+}
+
+// ---------------- Deleting old pictures ----------------
+export function startPictureDeletion() {
+  const check = () =>
+    db
+      .deletePicturesBefore(Date.now() - PICTURE_LIFETIME_MS)
+      .catch((err) => console.error('Old camera pictures could not be deleted yet:', err.message));
+  void check();
+  setInterval(check, PICTURE_CHECK_MS).unref();
 }
 
 // ---------------- Monitored time ----------------

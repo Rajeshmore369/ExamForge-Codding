@@ -1,0 +1,275 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { NewQuestion, Question, QuestionType } from '@platform/shared';
+import { errorText, Field, FormError, inputStyle, labelStyle, plainButton, primaryButton, StudioModal } from './studioForm';
+
+interface QuestionFormModalProps {
+  onSave: (question: NewQuestion) => Promise<void>;
+  onClose: () => void;
+}
+
+const MAX_OPTIONS = 10;
+const code: React.CSSProperties = { ...inputStyle, fontFamily: 'JetBrains Mono, monospace', fontSize: 12 };
+const STARTERS = {
+  javascript: 'function solution(input) {\n  // Your code here\n}',
+  typescript: 'function solution(input: any): any {\n  // Your code here\n}',
+  python: 'def solution(input):\n    # Your code here\n    pass',
+};
+const LANGUAGE_NAMES = { javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python' };
+
+const replaceAt = <T,>(list: T[], index: number, change: Partial<T>): T[] =>
+  list.map((item, i) => (i === index ? { ...item, ...change } : item));
+
+export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, onClose }) => {
+  const [type, setType] = useState<QuestionType>('MCQ');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [difficulty, setDifficulty] = useState<Question['difficulty']>('Medium');
+  const [marks, setMarks] = useState<Record<QuestionType, string>>({ MCQ: '2', CODING: '30' });
+
+  const [options, setOptions] = useState(() => Array.from({ length: 4 }, () => ({ text: '', correct: false })));
+  const [explanation, setExplanation] = useState('');
+
+  const [testCases, setTestCases] = useState([
+    { input: '', expectedOutput: '', hidden: false },
+    { input: '', expectedOutput: '', hidden: true },
+  ]);
+  const [starterCode, setStarterCode] = useState(STARTERS);
+
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const common = { title: title.trim(), description, difficulty, marks: Number(marks[type]) };
+    let question: NewQuestion;
+    if (type === 'MCQ') {
+      const filled = options.filter((o) => o.text.trim());
+      if (options.some((o) => o.correct && !o.text.trim())) return setError('An option marked as correct is empty.');
+      if (filled.length < 2) return setError('Write at least 2 options.');
+      if (!filled.some((o) => o.correct)) return setError('Tick the correct option, or more than one.');
+      question = { type, ...common, options: filled, explanation };
+    } else {
+      question = { type, ...common, testCases, starterCode };
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(question);
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <StudioModal title="Add Question" width={680} onClose={onClose}>
+      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div role="radiogroup" aria-label="Question type" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          {(['MCQ', 'CODING'] as const).map((t) => (
+            <label
+              key={t}
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'center',
+                padding: '10px 12px',
+                cursor: 'pointer',
+                fontSize: 13,
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+                borderRadius: 'var(--radius-xs)',
+                background: 'var(--bg-input)',
+                border: `1px solid ${type === t ? 'var(--accent-primary)' : 'var(--border-color)'}`,
+              }}
+            >
+              <input type="radio" name="question-type" checked={type === t} onChange={() => { setType(t); setError(null); }} />
+              {t === 'MCQ' ? 'Multiple choice (MCQ)' : 'Coding problem'}
+            </label>
+          ))}
+        </div>
+
+        <Field label={type === 'MCQ' ? 'Short title (optional, only your team sees it)' : 'Problem title'}>
+          <input
+            type="text"
+            required={type === 'CODING'}
+            maxLength={200}
+            placeholder={type === 'MCQ' ? 'e.g. Closures in loops' : 'e.g. Reverse a list'}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            style={inputStyle}
+          />
+        </Field>
+
+        <div>
+          <Field label={type === 'MCQ' ? 'Question' : 'Problem description'}>
+            <textarea
+              rows={type === 'MCQ' ? 4 : 6}
+              required
+              placeholder={type === 'MCQ' ? 'What does this code print?' : 'What solution() receives, what it returns, limits and an example...'}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              style={inputStyle}
+            />
+          </Field>
+          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+            To show code, put a line with ``` before it and after it.
+          </p>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <Field label="Difficulty">
+            <select value={difficulty} onChange={(e) => setDifficulty(e.target.value as Question['difficulty'])} style={inputStyle}>
+              <option>Easy</option>
+              <option>Medium</option>
+              <option>Hard</option>
+            </select>
+          </Field>
+          <Field label="Marks">
+            <input
+              type="number"
+              required
+              min={1}
+              max={1000}
+              value={marks[type]}
+              onChange={(e) => setMarks({ ...marks, [type]: e.target.value })}
+              style={inputStyle}
+            />
+          </Field>
+        </div>
+
+        {type === 'MCQ' ? (
+          <>
+            <div>
+              <div style={labelStyle}>Options</div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '2px 0 6px' }}>
+                Tick every correct option. If you tick more than one, candidates are told to choose all correct answers.
+              </p>
+              {options.map((option, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <input
+                    type="checkbox"
+                    aria-label={`Option ${i + 1} is correct`}
+                    checked={option.correct}
+                    onChange={(e) => setOptions(replaceAt(options, i, { correct: e.target.checked }))}
+                  />
+                  <input
+                    type="text"
+                    aria-label={`Option ${i + 1}`}
+                    placeholder={`Option ${String.fromCharCode(65 + i)}`}
+                    value={option.text}
+                    onChange={(e) => setOptions(replaceAt(options, i, { text: e.target.value }))}
+                    style={{ ...inputStyle, marginTop: 0, borderColor: option.correct ? 'var(--accent-success)' : 'var(--border-color)' }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove option ${i + 1}`}
+                    disabled={options.length <= 2}
+                    onClick={() => setOptions(options.filter((_, j) => j !== i))}
+                    style={plainButton}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+              {options.length < MAX_OPTIONS && (
+                <button type="button" onClick={() => setOptions([...options, { text: '', correct: false }])} style={plainButton}>
+                  <Plus size={13} /> Add option
+                </button>
+              )}
+            </div>
+            <Field label="Explanation (optional, only your team sees it)">
+              <textarea rows={2} value={explanation} onChange={(e) => setExplanation(e.target.value)} style={inputStyle} />
+            </Field>
+          </>
+        ) : (
+          <>
+            <div>
+              <div style={labelStyle}>Test cases</div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '2px 0 6px' }}>
+                Each input line becomes one argument of solution(). For example, the lines [3, 2, 4] and 6 call solution([3, 2, 4], 6).
+                Candidates see only the test cases that are not hidden. Marks are shared equally between all of them.
+              </p>
+              {testCases.map((tc, i) => (
+                <div key={i} style={{ padding: 10, marginBottom: 8, border: '1px solid var(--border-color)', borderRadius: 'var(--radius-xs)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong style={{ fontSize: 12, color: 'var(--text-primary)' }}>Case {i + 1}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={tc.hidden}
+                          onChange={(e) => setTestCases(replaceAt(testCases, i, { hidden: e.target.checked }))}
+                        />
+                        Hidden
+                      </label>
+                      <button
+                        type="button"
+                        aria-label={`Remove case ${i + 1}`}
+                        disabled={testCases.length <= 1}
+                        onClick={() => setTestCases(testCases.filter((_, j) => j !== i))}
+                        style={plainButton}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <Field label="Input">
+                      <textarea
+                        rows={2}
+                        placeholder={'[3, 2, 4]\n6'}
+                        value={tc.input}
+                        onChange={(e) => setTestCases(replaceAt(testCases, i, { input: e.target.value }))}
+                        style={code}
+                      />
+                    </Field>
+                    <Field label="Expected output">
+                      <textarea
+                        rows={2}
+                        required
+                        placeholder="[1, 2]"
+                        value={tc.expectedOutput}
+                        onChange={(e) => setTestCases(replaceAt(testCases, i, { expectedOutput: e.target.value }))}
+                        style={code}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              ))}
+              <button type="button" onClick={() => setTestCases([...testCases, { input: '', expectedOutput: '', hidden: true }])} style={plainButton}>
+                <Plus size={13} /> Add test case
+              </button>
+            </div>
+
+            <details>
+              <summary style={{ ...labelStyle, cursor: 'pointer' }}>Starter code that candidates see</summary>
+              {(['javascript', 'typescript', 'python'] as const).map((language) => (
+                <div key={language} style={{ marginTop: 10 }}>
+                  <Field label={LANGUAGE_NAMES[language]}>
+                    <textarea
+                      rows={3}
+                      spellCheck={false}
+                      value={starterCode[language]}
+                      onChange={(e) => setStarterCode({ ...starterCode, [language]: e.target.value })}
+                      style={code}
+                    />
+                  </Field>
+                </div>
+              ))}
+            </details>
+          </>
+        )}
+
+        <FormError message={error} />
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+          <button type="button" onClick={onClose} style={plainButton}>Cancel</button>
+          <button type="submit" disabled={saving} style={primaryButton}>{saving ? 'Saving...' : 'Save Question'}</button>
+        </div>
+      </form>
+    </StudioModal>
+  );
+};

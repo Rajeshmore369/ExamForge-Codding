@@ -27,7 +27,7 @@ Company → HR → Job/Criteria → Candidates → Assessment → Assignment/Sec
 Run `pnpm test` for the API tests. Set `TEST_DATABASE_URL` to a PostgreSQL server to run them against a database as well,
 for example `postgresql://postgres:postgres@localhost:5432/postgres`. They make their own databases and remove them.
 
-The repository is intentionally production-oriented but the AI models, email provider, object storage credentials, and hardened sandbox runtime must be configured before production use.
+The repository is intentionally production-oriented but the AI models, object storage credentials, and hardened sandbox runtime must be configured before production use.
 
 ## Data
 
@@ -39,7 +39,27 @@ without `DATABASE_URL`, and begins with an empty database: register a company to
   and the first one stops.
 - Treat the connection string as a password. Keep it in the host's secret settings, and use TLS.
 - Turn on automatic backups with the database provider. The database holds candidates' names, code and camera pictures.
-- Nothing is deleted automatically yet.
+- Camera pictures are deleted 1 day after they were taken, or when the API next starts if it was off. The record of what
+  happened stays. The provider's backups and history can hold a deleted picture for as long as they are kept.
+- Other data is not deleted automatically yet.
+
+### Neon
+
+Run `neon login`, `neon link` and `neon deploy` in the repository root. This writes `DATABASE_URL` to `.env.local`, or to
+`.env` if that exists. The API reads both, and `.env.local` wins. It keeps a small pool of ordinary connections with `pg`,
+because it is a long-running server. It works with Neon's pooled address.
+
+## Questions
+
+A test can mix multiple choice (MCQ) and coding questions. Staff write them in Assessment Studio, add them from the
+question bank, or start from a ready-made test. The bank is in `apps/api/src/questionBank.ts`. Keep it out of `apps/web`:
+candidates can read everything that the web app contains.
+
+## Email
+
+Emails go through [Resend](https://resend.com). Set `RESEND_API_KEY`, `EMAIL_FROM` (on a domain verified in Resend) and
+`WEB_URL` (used for the links). The audit log shows for each email whether Resend accepted it. That does not prove that it
+arrived. Nothing is sent to the addresses in the demo data. Notes from reviewers are never sent to candidates.
 
 ## Code runner
 

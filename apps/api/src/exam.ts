@@ -11,12 +11,14 @@ import type {
   TestCaseResult,
 } from '@platform/shared';
 import { db } from './db';
-import { EmailService } from './email';
+import { emails, sendEmail } from './email';
 import { closeMonitoring } from './proctoring';
 import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
 
 const INVITATION_DAYS = 7;
 const EXPIRY_CHECK_MS = 5000;
+/** Named as the author of a decision that no person has made yet. */
+export const AUTO_EVALUATOR = 'System Auto-Evaluator';
 // How long to keep trying to grade saved code when the runner is down.
 const GRADING_RETRY_MS = 10 * 60_000;
 
@@ -30,7 +32,7 @@ function newAccessCode(): string {
 }
 
 /** Gives the candidate a new attempt. Any earlier code stops working and an unfinished attempt is cancelled. */
-export function issueAssignment(candidate: Candidate, assessment: Assessment): AssessmentCandidate & { secretCode: string } {
+export function issueAssignment(candidate: Candidate, assessment: Assessment): AssessmentCandidate & { expiresAt: string } {
   const previous = candidate.assignment;
   if (previous) {
     const session = sessionFor(previous);
@@ -128,10 +130,38 @@ export async function scoreAnswer(
   };
 }
 
+const sumScores = (submissions: Submission[]) => submissions.reduce((acc, sub) => acc + sub.score, 0);
+
 export function saveSubmission(session: ExamSession, submission: Submission) {
   session.submissions[submission.questionId] = submission;
-  session.totalScore = Object.values(session.submissions).reduce((acc, sub) => acc + sub.score, 0);
+  session.totalScore = sumScores(Object.values(session.submissions));
   db.examSessions.save(session.id);
+}
+
+/** Saves the chosen options in place of the earlier ones. All correct options and no others give the marks. */
+export function saveChoice(session: ExamSession, question: Question, optionIds: string[]) {
+  if (!optionIds.length) {
+    delete session.submissions[question.id];
+    session.totalScore = sumScores(Object.values(session.submissions));
+    db.examSessions.save(session.id);
+    return;
+  }
+  const correct = question.correctOptionIds ?? [];
+  const right = correct.length === optionIds.length && correct.every((id) => optionIds.includes(id));
+  saveSubmission(session, {
+    id: `sub_${randomUUID()}`,
+    sessionId: session.id,
+    questionId: question.id,
+    language: '',
+    sourceCode: '',
+    selectedOptionIds: optionIds,
+    status: right ? 'ACCEPTED' : 'WRONG_ANSWER',
+    score: right ? question.marks : 0,
+    executionMs: 0,
+    memoryMb: 0,
+    testCaseResults: [],
+    createdAt: new Date().toISOString(),
+  });
 }
 
 // ---------------- Ending an exam ----------------
@@ -249,7 +279,7 @@ function finishExam(session: ExamSession) {
         : passed
           ? 'Automated benchmark passed. Ready for HR manager interview schedule.'
           : 'Scored below passing threshold.',
-      updatedBy: 'System Auto-Evaluator',
+      updatedBy: AUTO_EVALUATOR,
       updatedAt: endedAt,
     },
   };
@@ -265,15 +295,21 @@ function finishExam(session: ExamSession) {
     createdAt: endedAt,
   });
 
-  EmailService.sendHrScoreDigest({
-    hrEmail: db.companies.get(candidate.companyId)?.email ?? '',
-    candidateName: candidate.name,
-    score: finalScore,
-    maxScore,
-    trustScore,
-    violationsCount: violations,
-    reportUrl: 'http://localhost:3000',
-  }).catch(console.error);
+  const company = db.companies.get(candidate.companyId);
+  if (company) {
+    sendEmail(
+      { companyId: company.id, entityType: 'Candidate', entityId: candidate.id, email: company.email },
+      emails.scoreDigest({
+        candidateName: candidate.name,
+        companyName: company.name,
+        assessmentTitle: assessment.title,
+        score: finalScore,
+        maxScore,
+        trustScore,
+        violationsCount: violations,
+      }),
+    );
+  }
 }
 
 // ---------------- What a candidate may see ----------------
@@ -291,10 +327,20 @@ const hideTest = (result: TestCaseResult): TestCaseResult =>
       }
     : result;
 
+const isChoice = (submission: Submission) => submission.selectedOptionIds !== undefined;
+
 export const candidateSubmission = (submission: Submission): Submission => ({
   ...submission,
+  // A score for a choice would let the candidate try each option until one is right.
+  ...(isChoice(submission) && { status: 'PENDING' as const, score: 0 }),
   testCaseResults: submission.testCaseResults?.map(hideTest),
 });
+
+/** Until the exam is over, the total leaves out multiple choice, because it would show which choices are right. */
+export const candidateTotal = (session: ExamSession): number | undefined =>
+  session.state === 'COMPLETED' || session.totalScore === undefined
+    ? session.totalScore
+    : sumScores(Object.values(session.submissions).filter((sub) => !isChoice(sub)));
 
 export const candidateResult = (result: CodeExecutionResponse): CodeExecutionResponse => ({
   ...result,
@@ -307,6 +353,7 @@ export const candidateResult = (result: CodeExecutionResponse): CodeExecutionRes
 export const candidateSession = (session: ExamSession): ExamSession => ({
   ...session,
   serverTime: new Date().toISOString(),
+  totalScore: candidateTotal(session),
   submissions: Object.fromEntries(
     Object.entries(session.submissions).map(([id, submission]) => [id, candidateSubmission(submission)]),
   ),
@@ -318,5 +365,8 @@ export const candidateSession = (session: ExamSession): ExamSession => ({
 
 export const candidateAssessment = (assessment: Assessment): Assessment => ({
   ...assessment,
-  questions: assessment.questions.map((q) => ({ ...q, testCases: q.testCases.filter((tc) => !tc.hidden) })),
+  questions: assessment.questions.map(({ correctOptionIds: _correct, explanation: _explanation, ...q }) => ({
+    ...q,
+    testCases: q.testCases.filter((tc) => !tc.hidden),
+  })),
 });

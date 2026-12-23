@@ -110,8 +110,17 @@ export interface TestCase {
   explanation?: string;
 }
 
+export type QuestionType = 'CODING' | 'MCQ';
+
+export interface QuestionOption {
+  id: string;
+  text: string;
+}
+
 export interface Question {
   id: string;
+  /** Questions made before multiple choice existed have no type. They are coding questions. */
+  type?: QuestionType;
   title: string;
   description: string;
   inputFormat?: string;
@@ -119,10 +128,67 @@ export interface Question {
   constraints?: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
   starterCode?: Partial<StarterCode>;
-  testCases: TestCase[];
+  testCases: TestCase[]; // Empty for multiple choice
+  options?: QuestionOption[]; // Multiple choice only, like the next three
+  multipleAnswers?: boolean; // More than one option is correct, and the candidate is told so
+  correctOptionIds?: string[]; // Never sent to candidates
+  explanation?: string; // Never sent to candidates
   order?: number;
   marks: number;
   createdAt: string;
+}
+
+export const isMcq = (question: Pick<Question, 'type'>) => question.type === 'MCQ';
+
+interface NewQuestionBase {
+  description: string;
+  difficulty?: Question['difficulty'];
+  marks?: number;
+}
+
+export interface NewCodingQuestion extends NewQuestionBase {
+  type?: 'CODING';
+  title: string;
+  inputFormat?: string;
+  outputFormat?: string;
+  constraints?: string;
+  starterCode?: Partial<StarterCode>;
+  testCases: { input: string; expectedOutput: string; hidden: boolean }[];
+}
+
+export interface NewMcqQuestion extends NewQuestionBase {
+  type: 'MCQ';
+  title?: string; // Made from the question text when it is left out
+  options: { text: string; correct: boolean }[];
+  explanation?: string;
+}
+
+/** What staff send to add a question. The server gives the ids. */
+export type NewQuestion = NewCodingQuestion | NewMcqQuestion;
+
+export type BankQuestion = NewQuestion & { id: string; title: string; topic: string };
+
+/** A ready-made test: a set of questions from the bank. */
+export interface TestTemplate {
+  id: string;
+  title: string;
+  description: string;
+  durationMinutes: number;
+  questionIds: string[];
+}
+
+export interface QuestionBank {
+  questions: BankQuestion[];
+  templates: TestTemplate[];
+}
+
+export interface NewAssessment {
+  title: string;
+  description?: string;
+  durationMinutes: number;
+  passingScore: number;
+  jobId?: string;
+  questionBankIds: string[];
 }
 
 export interface Assessment {
@@ -191,8 +257,9 @@ export interface Submission {
   id: string;
   sessionId: string;
   questionId: string;
-  language: string;
+  language: string; // Empty for multiple choice, like sourceCode
   sourceCode: string;
+  selectedOptionIds?: string[]; // Set for multiple choice only
   status: 'PENDING' | 'ACCEPTED' | 'WRONG_ANSWER' | 'TIME_LIMIT_EXCEEDED' | 'RUNTIME_ERROR';
   score: number;
   executionMs: number;
@@ -216,6 +283,7 @@ export interface ProctoringEvent {
   severity: Severity;
   evidenceUrl?: string;
   hasEvidence?: boolean; // A picture is stored and is sent with the report
+  evidenceDeletedAt?: string; // There was a picture, and it was deleted because of its age
   metadata?: Record<string, unknown>;
   occurredAt: string;
 }

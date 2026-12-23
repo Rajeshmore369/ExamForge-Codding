@@ -111,14 +111,58 @@ export class Store {
 
   /** Writes every change made so far. Fails if that is not possible, and the changes stay waiting. */
   save(): Promise<void> {
-    const work = this.queue.then(() => this.write());
+    return this.enqueue(() => this.write());
+  }
+
+  private enqueue(job: () => Promise<void>): Promise<void> {
+    const work = this.queue.then(job);
     this.queue = work.catch(() => {});
     return work;
+  }
+
+  /**
+   * Finds old pictures in memory, so the database is asked only when there is something to delete. A serverless
+   * database such as Neon can then sleep.
+   */
+  deletePicturesBefore(time: number): Promise<void> {
+    return this.enqueue(async () => {
+      const old = [...this.sessions.values()]
+        .flatMap((session) => session.proctoringSession.events)
+        // With a database, a picture that is still in memory is not saved yet. It is deleted after that.
+        .filter((e) => (this.pool ? e.hasEvidence : e.evidenceUrl) && Date.parse(e.occurredAt) < time);
+      if (!old.length) return;
+      const evidenceDeletedAt = new Date().toISOString();
+      if (this.pool) {
+        await this.writeAsOwner([
+          {
+            sql: `UPDATE proctoring_events SET evidence = NULL, data = data || jsonb_build_object('evidenceDeletedAt', $2::text)
+                  WHERE id = ANY($1)`,
+            values: [old.map((e) => e.id), evidenceDeletedAt],
+          },
+        ]);
+      }
+      for (const event of old) {
+        delete event.evidenceUrl;
+        delete event.hasEvidence;
+        event.evidenceDeletedAt = evidenceDeletedAt;
+      }
+      console.log(`Deleted ${old.length} old camera pictures`);
+    });
   }
 
   private async write() {
     const { writes, commit, undo } = this.takeChanges();
     if (!this.pool || !writes.length) return commit();
+    try {
+      await this.writeAsOwner(writes);
+      commit();
+    } catch (err) {
+      undo();
+      throw err;
+    }
+  }
+
+  private async writeAsOwner(writes: Write[]) {
     try {
       await this.inTransaction(async (client) => {
         // The lock makes a newer API wait for this write, and so read it.
@@ -126,9 +170,7 @@ export class Store {
         if (owner.rows[0]?.token !== this.token) throw new ReplacedError();
         for (const { sql, values } of writes) await client.query(sql, values);
       });
-      commit();
     } catch (err) {
-      undo();
       if (err instanceof ReplacedError) {
         console.error('Another API has taken over this database. This one stops now.');
         process.exit(1);

@@ -22,7 +22,8 @@ import {
   Check,
   Eye,
 } from 'lucide-react';
-import { CandidateReport, MonitoringGapReason, ProctoringEvent } from '@platform/shared';
+import { CandidateReport, MonitoringGapReason, ProctoringEvent, isMcq } from '@platform/shared';
+import { McqAnswerReview } from './McqAnswerReview';
 
 const GAP_LABELS: Record<MonitoringGapReason, string> = {
   NO_SIGNAL: 'no signal from the browser',
@@ -35,7 +36,7 @@ const GAP_LABELS: Record<MonitoringGapReason, string> = {
 interface CandidateReportViewProps {
   report: CandidateReport;
   onBack: () => void;
-  onUpdateDecision: (candidateId: string, decision: { status: string; notes?: string }) => Promise<void>;
+  onUpdateDecision: (candidateId: string, decision: { status?: string; notes?: string }) => Promise<void>;
 }
 
 export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
@@ -59,6 +60,8 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
   const submissions = report.session.submissions || {};
   const currentSubmission = submissions[selectedQuestionId];
   const currentQuestion = report.assessment.questions.find((q) => q.id === selectedQuestionId);
+
+  const deletedPictures = report.session.proctoringSession.events.filter((e) => e.evidenceDeletedAt).length;
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -85,7 +88,6 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
     setSavingDecision(true);
     try {
       await onUpdateDecision(report.candidate.id, {
-        status: decisionStatus,
         notes: decisionNotes,
       });
       showToast('Interview notes saved successfully');
@@ -343,7 +345,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
           <MessageSquare size={16} color="var(--accent-primary)" />
           <input
             type="text"
-            placeholder="Add reviewer notes or hiring justification..."
+            placeholder="Add reviewer notes or hiring justification. They are not sent to the candidate."
             value={decisionNotes}
             onChange={(e) => setDecisionNotes(e.target.value)}
             style={{
@@ -480,7 +482,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             boxShadow: activeTab === 'code' ? '0 1px 3px rgba(0,0,0,0.3)' : 'none',
           }}
         >
-          <FileCode size={14} /> Code Submissions ({Object.keys(submissions).length})
+          <FileCode size={14} /> Answers ({Object.keys(submissions).length})
         </button>
         <button
           onClick={() => setActiveTab('evidence')}
@@ -701,10 +703,10 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-primary)', fontFamily: 'monospace' }}>
-                      Q{idx + 1} • {q.difficulty}
+                      Q{idx + 1} • {isMcq(q) ? 'MCQ' : 'Coding'} • {q.difficulty}
                     </span>
                     <span style={{ fontSize: 11, fontWeight: 700, color: sub ? 'var(--accent-success)' : 'var(--text-muted)', fontFamily: 'monospace' }}>
-                      {sub ? `${sub.score}/${q.marks} Pts` : 'No Code'}
+                      {sub ? `${sub.score}/${q.marks} Pts` : 'No Answer'}
                     </span>
                   </div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{q.title}</div>
@@ -721,7 +723,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                   {currentQuestion?.title}
                 </h3>
                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Language: <strong>{currentSubmission?.language || 'JavaScript'}</strong> • Status:{' '}
+                  {currentSubmission?.language && <>Language: <strong>{currentSubmission.language}</strong> • </>}Status:{' '}
                   <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? '#34d399' : '#f87171' }}>
                     {currentSubmission?.status || 'NOT_SUBMITTED'}
                   </strong>
@@ -737,7 +739,9 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                 The candidate did not press Submit for this code. It was saved while they typed and graded when the exam ended.
               </p>
             )}
-            {currentSubmission ? (
+            {currentQuestion && isMcq(currentQuestion) ? (
+              <McqAnswerReview question={currentQuestion} submission={currentSubmission} />
+            ) : currentSubmission ? (
               <div>
                 <pre
                   style={{
@@ -807,8 +811,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                   Camera Pictures
                 </h3>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Taken by the candidate's browser when a proctoring event happened. The browser can be tampered with, so treat these as signals to review and not as proof.
+                  Taken by the candidate's browser when a proctoring event happened. The browser can be tampered with, so treat these as signals to review and not as proof. Each picture is deleted 1 day after it was taken.
                 </p>
+                {deletedPictures > 0 && (
+                  <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>
+                    {deletedPictures === 1 ? '1 picture has' : `${deletedPictures} pictures have`} already been deleted. The events stay in the timeline.
+                  </p>
+                )}
               </div>
             </div>
 

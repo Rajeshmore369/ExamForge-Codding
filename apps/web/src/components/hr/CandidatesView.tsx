@@ -654,7 +654,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   ✉️ Automated Dispatch Notification
                 </div>
                 <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Candidate will receive an email with instructions, secret exam code, and hardware pre-check prerequisites.
+                  The candidate gets an email with the secret exam code and instructions. The audit log shows whether it was sent. You can also copy the code from the candidate list.
                 </p>
               </div>
 

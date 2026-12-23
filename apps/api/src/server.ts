@@ -7,7 +7,7 @@ import helmet from 'helmet';
 import { z } from 'zod';
 import { db } from './db';
 import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
-import { EmailService } from './email';
+import { emails, emailsSent, sendEmail } from './email';
 import {
   AttemptLimiter,
   endStaffSession,
@@ -21,15 +21,18 @@ import {
   startStaffSession,
 } from './auth';
 import {
+  AUTO_EVALUATOR,
   candidateAssessment,
   candidateResult,
   candidateSession,
   candidateSubmission,
+  candidateTotal,
   endExam,
   evaluateExclusively,
   finishIfExpired,
   issueAssignment,
   isRunning,
+  saveChoice,
   saveSubmission,
   scoreAnswer,
   sessionFor,
@@ -42,14 +45,19 @@ import {
   proctoringStatus,
   recordEvent,
   recordHeartbeat,
+  startPictureDeletion,
 } from './proctoring';
+import { buildQuestion, newQuestionSchema } from './questions';
+import { fromBank, QUESTION_BANK } from './questionBank';
 import { hashPassword, verifyPassword } from './password';
 import {
   Candidate,
+  Company,
   Job,
   Assessment,
   Question,
   CandidateStatus,
+  isMcq,
   MAX_STRIKES,
 } from '@platform/shared';
 
@@ -235,6 +243,7 @@ app.use(
     '/api/v1/jobs',
     '/api/v1/candidates',
     '/api/v1/assessments',
+    '/api/v1/question-bank',
     '/api/v1/reports',
     '/api/v1/audit-logs',
     '/api/v1/reset',
@@ -456,8 +465,27 @@ app.get('/api/v1/assessments/:id', (req: Request, res: Response) => {
   res.json({ data: asm });
 });
 
+// Holds correct answers, so it is for staff only and is not part of the web app's code.
+app.get('/api/v1/question-bank', (_req: Request, res: Response) => {
+  res.json({ data: QUESTION_BANK });
+});
+
+const bankIdsSchema = z
+  .array(z.string())
+  .max(100)
+  .refine((ids) => fromBank(ids).length === ids.length, 'A question is not in the question bank');
+
+const assessmentQuestionsSchema = z.object({
+  questions: z.array(newQuestionSchema).max(100).optional(),
+  questionBankIds: bankIdsSchema.optional(),
+});
+
 app.post('/api/v1/assessments', (req: Request, res: Response) => {
-  const { title, description, durationMinutes, passingScore, jobId, questions } = req.body;
+  const { title, description, durationMinutes, passingScore, jobId } = req.body;
+  const input = assessmentQuestionsSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { questions, questionBankIds } = input.data;
+  const chosen = questions || questionBankIds ? [...(questions ?? []), ...fromBank(questionBankIds ?? [])] : undefined;
   const duration = Number(durationMinutes ?? 60);
   if (!(duration > 0 && duration <= 1440)) {
     return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Duration must be between 1 minute and 24 hours' } });
@@ -475,7 +503,7 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
     companyId: staffOf(res).company.id,
     jobId: job?.id,
     jobTitle: job?.title,
-    questions: Array.isArray(questions) ? questions : ownedList(res, db.assessments).flatMap((a) => a.questions).slice(0, 2),
+    questions: chosen?.map((q, i) => buildQuestion(q, i + 1)) ?? ownedList(res, db.assessments).flatMap((a) => a.questions).slice(0, 2),
     rules: [
       'Webcam & microphone required',
       'Tab switching is recorded',
@@ -500,48 +528,48 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
   res.status(201).json({ data: assessment });
 });
 
+// The questions of a running exam stay as they are, so every candidate is scored on the test they were given.
+const isBeingTaken = (asm: Assessment) =>
+  Array.from(db.examSessions.values()).some(
+    (s) => s.assessmentId === asm.id && ['IN_PROGRESS', 'EVALUATING'].includes(s.state),
+  );
+const examInProgress = (res: Response) =>
+  res.status(409).json({
+    error: {
+      code: 'EXAM_IN_PROGRESS',
+      message: 'A candidate is taking this test now. Change its questions after they finish.',
+    },
+  });
+const totalMarks = (asm: Assessment) => asm.questions.reduce((acc, q) => acc + q.marks, 0);
+
 app.post('/api/v1/assessments/:id/questions', (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
   const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
 
-  const { title, description, inputFormat, outputFormat, constraints, difficulty, marks, starterCode, testCases } = req.body;
-  const now = new Date().toISOString();
-  const qId = `q_${randomUUID()}`;
+  if (isBeingTaken(asm)) return examInProgress(res);
+  const input = newQuestionSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
 
-  const question: Question = {
-    id: qId,
-    title: title || 'Algorithm Challenge',
-    description: description || 'Write an efficient algorithm.',
-    inputFormat,
-    outputFormat,
-    constraints,
-    difficulty: difficulty || 'Medium',
-    marks: Number(marks) || 30,
-    starterCode: starterCode || {
-      javascript: `function solution(input) {\n  // your code\n}`,
-      typescript: `function solution(input: any): any {\n  // your code\n}`,
-      python: `def solution(input):\n    # your code\n    pass`,
-    },
-    testCases: Array.isArray(testCases) && testCases.length ? testCases : [
-      {
-        id: `tc_${qId}_1`,
-        questionId: qId,
-        input: '5',
-        expectedOutput: '5',
-        hidden: false,
-        timeLimitMs: 2000,
-        memoryLimitMb: 256,
-      },
-    ],
-    order: asm.questions.length + 1,
-    createdAt: now,
-  };
-
+  const question = buildQuestion(input.data, asm.questions.length + 1);
   asm.questions.push(question);
   db.assessments.save(asm.id);
 
   res.status(201).json({ data: question });
+});
+
+app.post('/api/v1/assessments/:id/questions/from-bank', (req: Request, res: Response) => {
+  const asm = owned(res, db.assessments, getParam(req.params.id));
+  if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  if (isBeingTaken(asm)) return examInProgress(res);
+  const input = z.object({ ids: bankIdsSchema.min(1, 'Choose at least one question') }).safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+
+  const added = fromBank(input.data.ids).map((q, i) => buildQuestion(q, asm.questions.length + i + 1));
+  asm.questions.push(...added);
+  db.assessments.save(asm.id);
+
+  res.status(201).json({ data: added });
 });
 
 app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: Response) => {
@@ -550,6 +578,7 @@ app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: 
   const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
 
+  if (isBeingTaken(asm)) return examInProgress(res);
   asm.questions = asm.questions.filter((q) => q.id !== qId);
   db.assessments.save(asm.id);
 
@@ -566,7 +595,27 @@ app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: 
   res.json({ data: { success: true, remainingCount: asm.questions.length } });
 });
 
-// Assign candidate & generate secret code + Dispatch email
+const toCandidate = (candidate: Candidate) => ({
+  companyId: candidate.companyId,
+  entityType: 'Candidate' as const,
+  entityId: candidate.id,
+  email: candidate.email,
+});
+const invitationTo = (
+  candidate: Candidate,
+  assessment: Assessment,
+  { secretCode, expiresAt }: ReturnType<typeof issueAssignment>,
+  company: Company,
+) => ({
+  candidateName: candidate.name,
+  companyName: company.name,
+  assessmentTitle: assessment.title,
+  durationMinutes: assessment.durationMinutes,
+  secretCode,
+  expiresAt,
+});
+
+// Gives each candidate a new secret code and emails it
 app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
   const asm = owned(res, db.assessments, asmId);
@@ -583,15 +632,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     const assignment = issueAssignment(candidate, asm);
     assignments.push(assignment);
 
-    // Dispatch real email notification via EmailService
-    EmailService.sendExamInvitation({
-      candidateName: candidate.name,
-      candidateEmail: candidate.email,
-      assessmentTitle: asm.title,
-      durationMinutes: asm.durationMinutes,
-      secretCode: assignment.secretCode,
-      examUrl: `http://localhost:3000`,
-    }).catch(console.error);
+    sendEmail(toCandidate(candidate), emails.invitation(invitationTo(candidate, asm, assignment, staffOf(res).company)));
   }
 
   db.addAuditLog({
@@ -600,7 +641,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     action: 'ASSIGNED_ASSESSMENT',
     entityType: 'Assessment',
     entityId: asm.id,
-    details: `Assigned assessment to ${assignments.length} candidates with secret codes dispatched via email`,
+    details: `Assigned assessment to ${assignments.length} candidates`,
     createdAt: new Date().toISOString(),
   });
 
@@ -653,7 +694,7 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
       state: 'AUTHENTICATING',
       submissions: {},
       proctoringSession: newProctoringSession(sessionId),
-      maxScore: assessment.questions.reduce((acc, q) => acc + q.marks, 0),
+      maxScore: totalMarks(assessment),
     };
     db.examSessions.set(session.id, session);
   }
@@ -722,6 +763,8 @@ app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response)
     session.startedAt = new Date(now).toISOString();
     session.expiresAt = new Date(now + session.durationMinutes * 60_000).toISOString();
     session.proctoringSession.startedAt = session.startedAt;
+    // Questions may have changed since the candidate entered the code.
+    session.maxScore = totalMarks(db.assessments.get(session.assessmentId)!);
     db.examSessions.save(session.id);
 
     const candidate = db.candidates.get(session.candidateId);
@@ -760,12 +803,40 @@ function requireRunnableCode(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+const examQuestion = (res: Response, id: unknown): Question | undefined =>
+  db.assessments.get(examSessionOf(res).assessmentId)?.questions.find((q) => q.id === id);
+
+const wrongQuestionType = (res: Response) =>
+  res.status(400).json({ error: { code: 'WRONG_QUESTION_TYPE', message: 'This question needs another kind of answer' } });
+
+// Multiple choice: saves the chosen options. The answer says only that they were saved, not whether they are right.
+const choiceSchema = z.object({
+  questionId: z.string(),
+  optionIds: z.array(z.string()).max(20).transform((ids) => [...new Set(ids)]),
+});
+
+app.post('/api/v1/exam/:sessionId/choice', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
+  const input = choiceSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { questionId, optionIds } = input.data;
+  const question = examQuestion(res, questionId);
+  if (!question) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
+  if (!isMcq(question)) return wrongQuestionType(res);
+  if (
+    !optionIds.every((id) => question.options?.some((option) => option.id === id)) ||
+    (optionIds.length > 1 && !question.multipleAnswers)
+  ) {
+    return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Choose from the options of this question' } });
+  }
+  saveChoice(examSessionOf(res), question, optionIds);
+  res.json({ data: { savedAt: new Date().toISOString() } });
+});
+
 // Step 4: Run Code (Against public & sample test cases)
 app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, requireRunningExam, requireRunnableCode, async (req: Request, res: Response) => {
   const { questionId, language, sourceCode, customInput } = req.body;
-  const question = db.assessments
-    .get(examSessionOf(res).assessmentId)
-    ?.questions.find((q) => q.id === questionId);
+  const question = examQuestion(res, questionId);
+  if (question && isMcq(question)) return wrongQuestionType(res);
 
   let testCases = question ? question.testCases.filter((tc) => !tc.hidden) : [];
   if (customInput) {
@@ -794,12 +865,11 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunni
   const { questionId, language, sourceCode } = req.body;
   const session = examSessionOf(res);
 
-  const question = db.assessments
-    .get(session.assessmentId)
-    ?.questions.find((q) => q.id === questionId);
+  const question = examQuestion(res, questionId);
   if (!question) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   }
+  if (isMcq(question)) return wrongQuestionType(res);
 
   // Scored inside the exclusive run, so finishing the exam waits for the score to be saved.
   const outcome = await evaluateExclusively(session, async () => {
@@ -816,7 +886,7 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunni
     data: {
       submission: candidateSubmission(outcome.submission),
       evalResult: candidateResult(outcome.evalResult),
-      totalScore: session.totalScore,
+      totalScore: candidateTotal(session),
     },
   });
 });
@@ -834,9 +904,11 @@ app.post('/api/v1/exam/:sessionId/draft', requireExamSession, requireRunningExam
   if (!input.success) return invalidInput(res, input.error);
   const { questionId, language, sourceCode } = input.data;
   const session = examSessionOf(res);
-  if (!db.assessments.get(session.assessmentId)?.questions.some((q) => q.id === questionId)) {
+  const question = examQuestion(res, questionId);
+  if (!question) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   }
+  if (isMcq(question)) return wrongQuestionType(res);
   const savedAt = new Date().toISOString();
   session.drafts = { ...session.drafts, [questionId]: { language, sourceCode, savedAt } };
   db.examSessions.save(session.id);
@@ -897,7 +969,8 @@ app.get('/api/v1/reports/candidates/:id', async (req: Request, res: Response) =>
 });
 
 const decisionSchema = z.object({
-  status: z.enum(['SHORTLISTED', 'REJECTED', 'RE_EXAM_REQUESTED', 'PENDING']),
+  /** Left out when only the notes change. */
+  status: z.enum(['SHORTLISTED', 'REJECTED', 'RE_EXAM_REQUESTED', 'PENDING']).optional(),
   notes: z.string().max(10_000).optional(),
 });
 
@@ -914,83 +987,35 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
   if (!report) {
     return res.status(409).json({ error: { code: 'NO_REPORT', message: 'This candidate has not completed an exam yet' } });
   }
-  report.decision = {
-    status,
-    notes: notes ?? report.decision?.notes ?? '',
-    updatedBy: user.name,
-    updatedAt: new Date().toISOString(),
-  };
+  const previous = report.decision;
+  if (!status && previous) {
+    previous.notes = notes ?? previous.notes;
+  } else {
+    report.decision = {
+      status: status ?? 'PENDING',
+      notes: notes ?? previous?.notes ?? '',
+      updatedBy: user.name,
+      updatedAt: new Date().toISOString(),
+    };
+  }
   db.candidateReports.save(candId);
 
-  // Update candidate status and dispatch automated candidate notification emails
-  if (status === 'RE_EXAM_REQUESTED') {
-    const asm = report.assessment;
-    const assignment = issueAssignment(cand, asm);
-
-    // Dispatch automated Re-Exam email with fresh access code
-    EmailService.sendReExamInvitation({
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      assessmentTitle: asm.title,
-      durationMinutes: asm.durationMinutes,
-      secretCode: assignment.secretCode,
-      examUrl: 'http://localhost:3000',
-      notes,
-    }).catch(console.error);
-
-    db.addAuditLog({
-      companyId: company.id,
-      userName: 'Email Automation Service',
-      action: 'RE_EXAM_EMAIL_DISPATCHED',
-      entityType: 'Candidate',
-      entityId: candId,
-      details: `Dispatched retry invitation email with a new access code to ${cand.email}`,
-      createdAt: new Date().toISOString(),
-    });
-  } else if (status === 'REJECTED') {
-    cand.status = 'REJECTED';
-    db.candidates.save(cand.id);
-
-    // Dispatch automated rejection notice email
-    EmailService.sendRejectionNotice({
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      jobTitle: cand.jobTitle || 'Software Engineer',
-      companyName: company.name,
-      notes,
-    }).catch(console.error);
-
-    db.addAuditLog({
-      companyId: company.id,
-      userName: 'Email Automation Service',
-      action: 'REJECTION_EMAIL_DISPATCHED',
-      entityType: 'Candidate',
-      entityId: candId,
-      details: `Dispatched rejection feedback email to ${cand.email}`,
-      createdAt: new Date().toISOString(),
-    });
-  } else if (status === 'SHORTLISTED') {
-    cand.status = 'HIRED';
-    db.candidates.save(cand.id);
-
-    // Dispatch automated shortlist congratulations email
-    EmailService.sendShortlistNotice({
-      candidateName: cand.name,
-      candidateEmail: cand.email,
-      jobTitle: cand.jobTitle || 'Software Engineer',
-      companyName: company.name,
-      notes,
-    }).catch(console.error);
-
-    db.addAuditLog({
-      companyId: company.id,
-      userName: 'Email Automation Service',
-      action: 'SHORTLIST_EMAIL_DISPATCHED',
-      entityType: 'Candidate',
-      entityId: candId,
-      details: `Dispatched shortlist next-round email to ${cand.email}`,
-      createdAt: new Date().toISOString(),
-    });
+  // Choosing the same status again must not email the candidate twice or replace a new exam code. A suggestion by the
+  // evaluator does not count as chosen. Notes are for the hiring team, so they are never part of an email.
+  if (status && (status !== previous?.status || previous.updatedBy === AUTO_EVALUATOR)) {
+    const names = { candidateName: cand.name, companyName: company.name, jobTitle: cand.jobTitle || 'Software Engineer' };
+    if (status === 'RE_EXAM_REQUESTED') {
+      const asm = report.assessment;
+      sendEmail(toCandidate(cand), emails.reExam(invitationTo(cand, asm, issueAssignment(cand, asm), company)));
+    } else if (status === 'REJECTED') {
+      cand.status = 'REJECTED';
+      db.candidates.save(cand.id);
+      sendEmail(toCandidate(cand), emails.rejection(names));
+    } else if (status === 'SHORTLISTED') {
+      cand.status = 'HIRED';
+      db.candidates.save(cand.id);
+      sendEmail(toCandidate(cand), emails.shortlist(names));
+    }
   }
 
   db.addAuditLog({
@@ -999,7 +1024,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     action: 'DECISION_UPDATED',
     entityType: 'Candidate',
     entityId: candId,
-    details: `Updated decision for ${cand.name} to ${status}. Note: ${notes || 'No extra notes'}`,
+    details: `${status ? `Updated decision for ${cand.name} to ${status}` : `Updated notes for ${cand.name}`}. Note: ${notes || 'No extra notes'}`,
     createdAt: new Date().toISOString(),
   });
 
@@ -1050,6 +1075,7 @@ async function start() {
   await once(server, 'listening');
   await db.open();
   startExpiryCheck();
+  startPictureDeletion();
   ready = true;
   console.log(`\n======================================================`);
   console.log(`🚀 Recruitment Platform API live at http://localhost:${port}`);
@@ -1060,7 +1086,9 @@ async function start() {
   const stop = () => {
     server.close();
     server.closeAllConnections();
-    db.close().then(
+    Promise.race([emailsSent(), new Promise((r) => setTimeout(r, 5000))])
+      .then(() => db.close())
+      .then(
       () => process.exit(0),
       (err) => {
         console.error('The last changes could not be saved:', err);

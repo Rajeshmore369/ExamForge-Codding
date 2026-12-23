@@ -144,6 +144,9 @@ export class Database {
   save = () => this.store.save();
   close = () => this.store.close();
 
+  /** Deletes camera pictures taken before this time, and keeps the events they belong to. */
+  deletePicturesBefore = (time: number) => this.store.deletePicturesBefore(time);
+
   /** The exam session with the camera pictures, for staff only. */
   async withEvidence(session: ExamSession): Promise<ExamSession> {
     const events = await this.store.eventsWithEvidence(session);
