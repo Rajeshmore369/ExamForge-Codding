@@ -77,6 +77,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const [runningCode, setRunningCode] = useState(false);
   const [submittingQuestion, setSubmittingQuestion] = useState(false);
   const [runResult, setRunResult] = useState<CodeExecutionResponse | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
   const [questionScores, setQuestionScores] = useState<Record<string, number>>({});
 
   // Proctoring & 5-Strike State
@@ -362,6 +363,8 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const handleRun = async () => {
     setRunningCode(true);
     setBottomTab('output');
+    setRunResult(null);
+    setRunError(null);
     try {
       const res = await onRunCode({
         questionId: currentQuestion.id,
@@ -370,6 +373,8 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
         customInput: customInput ? customInput : undefined,
       });
       setRunResult(res);
+    } catch (err: unknown) {
+      setRunError(err instanceof Error ? err.message : 'Your code could not be run. Please try again.');
     } finally {
       setRunningCode(false);
     }
@@ -378,6 +383,8 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const handleSubmitSolution = async () => {
     setSubmittingQuestion(true);
     setBottomTab('output');
+    setRunResult(null);
+    setRunError(null);
     try {
       const res = await onSubmitQuestion({
         questionId: currentQuestion.id,
@@ -386,6 +393,8 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
       });
       setRunResult(res.evalResult);
       setQuestionScores((prev) => ({ ...prev, [currentQuestion.id]: res.score }));
+    } catch (err: unknown) {
+      setRunError(err instanceof Error ? err.message : 'Your code could not be run. Please try again.');
     } finally {
       setSubmittingQuestion(false);
     }
@@ -442,6 +451,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                   onClick={() => {
                     setCurrentQIndex(idx);
                     setRunResult(null);
+                    setRunError(null);
                   }}
                   style={{
                     display: 'flex',
@@ -1077,7 +1087,9 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                 </div>
               ) : (
                 <div>
-                  {runResult ? (
+                  {runError ? (
+                    <p role="alert" style={{ color: '#f87171' }}>{runError}</p>
+                  ) : runResult ? (
                     <div>
                       <div
                         style={{

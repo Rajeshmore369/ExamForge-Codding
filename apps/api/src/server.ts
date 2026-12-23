@@ -1,11 +1,11 @@
 import { demoResetEnabled, webOrigin } from './env';
 import { randomUUID } from 'crypto';
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { z } from 'zod';
 import { db } from './db';
-import { CodeSandbox } from './sandbox';
+import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
 import { EmailService } from './email';
 import {
   AttemptLimiter,
@@ -700,8 +700,29 @@ app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response)
   res.json({ data: session });
 });
 
+const MAX_SOURCE_LENGTH = 100_000;
+const evaluating = new Set<string>();
+
+/** Checks the submitted code and allows one evaluation at a time for each exam session. */
+function requireRunnableCode(req: Request, res: Response, next: NextFunction) {
+  const { language, sourceCode } = req.body ?? {};
+  if (!isSupportedLanguage(language)) {
+    return res.status(400).json({ error: { code: 'UNSUPPORTED_LANGUAGE', message: 'This language is not supported' } });
+  }
+  if (typeof sourceCode !== 'string' || sourceCode.length > MAX_SOURCE_LENGTH) {
+    return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Source code is missing or too long' } });
+  }
+  const sessionId = examSessionOf(res).id;
+  if (evaluating.has(sessionId)) {
+    return res.status(429).json({ error: { code: 'ALREADY_RUNNING', message: 'Your previous run has not finished yet' } });
+  }
+  evaluating.add(sessionId);
+  res.on('close', () => evaluating.delete(sessionId));
+  next();
+}
+
 // Step 4: Run Code (Against public & sample test cases)
-app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, async (req: Request, res: Response) => {
+app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, requireRunnableCode, async (req: Request, res: Response) => {
   const { questionId, language, sourceCode, customInput } = req.body;
   const question = db.assessments
     .get(examSessionOf(res).assessmentId)
@@ -722,12 +743,12 @@ app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, async (req: Req
     ];
   }
 
-  const result = await CodeSandbox.evaluate(language || 'javascript', sourceCode, testCases);
+  const result = await CodeSandbox.evaluate(language, sourceCode, testCases);
   res.json({ data: result });
 });
 
 // Step 5: Submit Question Solution (Evaluated against ALL test cases including hidden)
-app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, async (req: Request, res: Response) => {
+app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunnableCode, async (req: Request, res: Response) => {
   const sessionId = getParam(req.params.sessionId);
   const { questionId, language, sourceCode } = req.body;
   const session = examSessionOf(res);
@@ -740,7 +761,7 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, async (req: 
   }
 
   // Evaluate against all test cases
-  const evalResult = await CodeSandbox.evaluate(language || 'javascript', sourceCode, question.testCases);
+  const evalResult = await CodeSandbox.evaluate(language, sourceCode, question.testCases);
 
   const passedRatio = evalResult.totalCount > 0 ? evalResult.passedCount / evalResult.totalCount : 0;
   const score = Math.round(passedRatio * question.marks);
@@ -755,7 +776,7 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, async (req: 
     status,
     score,
     executionMs: evalResult.executionMs,
-    memoryMb: evalResult.memoryMb || 20,
+    memoryMb: evalResult.memoryMb ?? 0,
     testCaseResults: evalResult.testCaseResults,
     createdAt: new Date().toISOString(),
   };
@@ -1104,6 +1125,15 @@ app.post('/api/v1/reset', managers, (_req: Request, res: Response) => {
         elenaRostova: 'CODE-ER44',
       },
     },
+  });
+});
+
+// Nothing is saved or scored when code could not be run.
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (!(err instanceof RunnerUnavailableError)) return next(err);
+  console.error('Code runner unavailable:', err.message);
+  res.status(503).json({
+    error: { code: 'RUNNER_UNAVAILABLE', message: 'Code cannot be run right now. Your answer was not scored. Please try again.' },
   });
 });
 
