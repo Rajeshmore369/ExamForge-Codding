@@ -53,7 +53,9 @@ describe('code runner', { concurrency: 3 }, () => {
     assert.equal((await js('while (true) require("fs").writeSync(1, "x".repeat(65536))')).status, 'OUTPUT_LIMIT'));
   test('limits processes', async () => {
     const o = await run('python', 'import os, time\ndef solution():\n    n = 0\n    try:\n        while n < 500:\n            if os.fork() == 0:\n                time.sleep(30)\n                os._exit(0)\n            n += 1\n    except OSError:\n        pass\n    return n');
-    assert.ok(((await value(Promise.resolve(o))) as number) < 64);
+    // gVisor's own threads count too, and it stops the whole container at the limit.
+    if (process.env.RUNNER_RUNTIME === 'runsc') assert.equal(o.status, 'RUNTIME_ERROR');
+    else assert.ok(((await value(Promise.resolve(o))) as number) < 64);
   });
 
   test('has no network', async () => {
@@ -69,7 +71,8 @@ describe('code runner', { concurrency: 3 }, () => {
     assert.doesNotMatch(env, /canary|TOKEN/i);
     assert.equal(await value(js('return process.getuid()')), 65534);
     assert.match(String(await value(js('return require("fs").readFileSync("/proc/self/status", "utf8").match(/CapEff:\\s*(\\w+)/)[1]'))), /^0+$/);
-    assert.equal(await value(js('try { require("fs").writeFileSync("/etc/x", "") } catch (e) { return e.code }')), 'EROFS');
+    // gVisor checks the permission before it checks that the filesystem is read-only.
+    assert.match(String(await value(js('try { require("fs").writeFileSync("/etc/x", "") } catch (e) { return e.code }'))), /^(EROFS|EACCES)$/);
     assert.equal(await value(js('return require("fs").existsSync("/var/run/docker.sock")')), false);
   });
   test('leaves nothing behind for the next run', async () => {

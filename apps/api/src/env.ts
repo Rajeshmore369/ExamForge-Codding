@@ -8,4 +8,7 @@ if (process.env.NODE_ENV !== 'test') {
 
 export const isProduction = process.env.NODE_ENV === 'production';
 export const webOrigin = new URL(process.env.WEB_URL ?? 'http://localhost:3000').origin;
+/** How many proxies of our own are in front of the API. Without this, all visitors would share one address and its limits. */
+export const trustedProxies = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+export const registrationOpen = process.env.REGISTRATION !== 'closed';
 export const demoResetEnabled = !isProduction && process.env.ALLOW_DEMO_RESET === 'true';

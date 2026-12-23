@@ -59,6 +59,7 @@ export class Store {
   private pool: Pool | undefined;
   private readonly token = randomUUID();
   private queue: Promise<void> = Promise.resolve();
+  private nextWrite: Promise<void> | undefined;
   private replaceAll = false;
   private savedEvents = new Map<string, number>();
   // Only used by tests, to find records that were changed without being saved.
@@ -109,9 +110,16 @@ export class Store {
     this.savedEvents.clear();
   }
 
-  /** Writes every change made so far. Fails if that is not possible, and the changes stay waiting. */
+  /**
+   * Writes every change made so far. Fails if that is not possible, and the changes stay waiting. Everyone who asks
+   * before the next write starts shares it. With a write for each request, a busy exam would fall further and further behind.
+   */
   save(): Promise<void> {
-    return this.enqueue(() => this.write());
+    this.nextWrite ??= this.enqueue(() => {
+      this.nextWrite = undefined;
+      return this.write();
+    });
+    return this.nextWrite;
   }
 
   private enqueue(job: () => Promise<void>): Promise<void> {

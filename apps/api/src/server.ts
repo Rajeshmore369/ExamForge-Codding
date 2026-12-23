@@ -1,4 +1,4 @@
-import { demoResetEnabled, webOrigin } from './env';
+import { demoResetEnabled, registrationOpen, trustedProxies, webOrigin } from './env';
 import { randomUUID } from 'crypto';
 import { once } from 'events';
 import express, { NextFunction, Request, Response } from 'express';
@@ -62,6 +62,7 @@ import {
 } from '@platform/shared';
 
 const app = express();
+app.set('trust proxy', trustedProxies);
 let ready = false;
 app.use((_req, res, next) => {
   if (ready) return next();
@@ -99,7 +100,9 @@ const MINUTE = 60_000;
 const loginByAccount = new AttemptLimiter(10, 15 * MINUTE);
 const loginByIp = new AttemptLimiter(50, 15 * MINUTE);
 const registerByIp = new AttemptLimiter(10, 60 * MINUTE);
-const examCodeByIp = new AttemptLimiter(20, 15 * MINUTE);
+// A whole college can share one address, and wrong codes from one student must not lock out the others. Codes are far
+// too long to guess at this rate.
+const examCodeByIp = new AttemptLimiter(1000, 15 * MINUTE);
 
 const managers = requireRole('COMPANY_ADMIN', 'HR_MANAGER');
 
@@ -191,6 +194,9 @@ const registerSchema = z.object({
 });
 
 app.post('/api/v1/auth/register-company', async (req: Request, res: Response) => {
+  if (!registrationOpen) {
+    return res.status(403).json({ error: { code: 'REGISTRATION_CLOSED', message: 'New company accounts are not open on this site' } });
+  }
   if (!registerByIp.take(req.ip ?? 'unknown')) return tooManyAttempts(res);
   const input = registerSchema.safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
