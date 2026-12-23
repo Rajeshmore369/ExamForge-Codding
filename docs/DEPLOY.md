@@ -100,7 +100,7 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
 3. Under **Additional Options**, tick **Startup scripts** and paste all of
    [create.sh](../infra/production/runner/create.sh). Replace `PASTE_YOUR_TOKEN_HERE` with the token.
 4. Hostname `examforge-runner`, tag `examforge-runner`. Press **Create Droplet**.
-5. Wait about 10 minutes. Open the new Droplet and copy its **Private IP**, which starts with `10.`
+5. Wait about 15 minutes: Java, C and C++ need large downloads. Open the new Droplet and copy its **Private IP**, which starts with `10.`
 6. On the website server, connect it and test it. It must end with "The runner works and gVisor is on."
 
        /opt/examforge/infra/production/check-runner.sh PRIVATE_IP
@@ -132,6 +132,7 @@ Trial with 2 or 3 people:
 - [ ] Camera and microphone work, and a picture appears in the report
 - [ ] Multiple choice is scored correctly
 - [ ] **Run Code** passes a right answer and fails a wrong one, in each language you use
+- [ ] Candidates know how long **Run Code** takes: Java, C and C++ are compiled first, which adds 2 to 3 seconds
 - [ ] A solution near the time limit still passes. Programs that use a lot of memory run up to 4 times slower in gVisor
 - [ ] An exam that runs out of time is submitted by itself and graded
 
@@ -169,5 +170,9 @@ On a 4-CPU test machine, with the images of this guide, a local PostgreSQL that 
 - The code runner passed all its isolation tests in gVisor (release 20261223.0). It ran about 1.4 tests per second for
   each CPU. If 400 students leave 3 coding questions with 4 test cases each to the deadline, 16 CPUs need about 4 minutes.
   This is a calculation from 2 CPUs, not a test with 16.
+- Java, C and C++ were measured the same way on 4 CPUs: 12 answers with 4 test cases each, all at once. An answer took
+  5.2 CPU seconds in Java, 4.3 in C and C++, 3.6 in Python and 2.2 in JavaScript, compiling included. For 400 students who
+  leave 3 coding questions to the deadline, 16 CPUs then need about 6.5 minutes in Java and 5.5 in C and C++. This is a
+  calculation too. It delays the reports, not the students, and the size of the server can stay the same.
 
 Not tested: DigitalOcean's servers and network, the real Neon and Resend under this load, and 400 real browsers.

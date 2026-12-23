@@ -244,7 +244,7 @@ test('saved code comes back after a reload, and invalid drafts are refused', asy
   const back = await call('/exam/authenticate', { secretCode: exam.secretCode }, '');
   const saved = back.body.data.session.drafts.q_1;
   assert.deepEqual([saved.language, saved.sourceCode], ['python', 'half done']);
-  assert.equal((await exam.draft('x', { language: 'cpp' })).status, 400);
+  assert.equal((await exam.draft('x', { language: 'cobol' })).status, 400);
   assert.equal((await exam.draft('x'.repeat(100_001))).status, 400);
   assert.equal((await exam.draft('x', { questionId: 'nope' })).status, 404);
 });

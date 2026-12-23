@@ -23,7 +23,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { inWords } from '../../lib/words';
-import { CandidateReport, MonitoringGapReason, ProctoringEvent, isMcq, ProctoringEventType } from '@platform/shared';
+import { CandidateReport, CODE_LANGUAGES, CodeLanguage, MonitoringGapReason, ProctoringEvent, isMcq, ProctoringEventType } from '@platform/shared';
 import { McqAnswerReview } from './McqAnswerReview';
 
 const GAP_LABELS: Record<MonitoringGapReason, string> = {
@@ -735,7 +735,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                   {currentQuestion?.title}
                 </h3>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                  {currentSubmission?.language && <>Language: <strong>{currentSubmission.language}</strong> • </>}Status:{' '}
+                  {currentSubmission?.language && <>Language: <strong>{CODE_LANGUAGES[currentSubmission.language as CodeLanguage] ?? currentSubmission.language}</strong> • </>}Status:{' '}
                   <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? 'var(--text-success)' : 'var(--text-danger)' }}>
                     {inWords(currentSubmission?.status || 'NOT_SUBMITTED')}
                   </strong>
@@ -796,7 +796,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                           </div>
                           <div style={{ display: 'flex', gap: 12 }}>
                             <span style={{ color: 'var(--text-muted)' }}>Expected: <code>{res.expectedOutput}</code></span>
-                            <span style={{ color: res.passed ? 'var(--text-success)' : 'var(--text-danger)' }}>Actual: <code>{res.actualOutput}</code></span>
+                            <span style={{ color: res.passed ? 'var(--text-success)' : 'var(--text-danger)' }}>Actual: <code style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{res.actualOutput}</code></span>
                           </div>
                         </div>
                       ))}

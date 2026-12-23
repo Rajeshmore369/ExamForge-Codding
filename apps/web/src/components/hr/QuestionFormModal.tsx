@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { NewQuestion, Question, QuestionType } from '@platform/shared';
+import { CODE_LANGUAGES, CodeLanguage, NewQuestion, Question, QuestionType } from '@platform/shared';
 import { errorText, Field, FormError, inputStyle, labelStyle, plainButton, primaryButton, StudioModal } from './studioForm';
 
 interface QuestionFormModalProps {
@@ -16,8 +16,11 @@ const STARTERS = {
   javascript: 'function solution(input) {\n  // Your code here\n}',
   typescript: 'function solution(input: any): any {\n  // Your code here\n}',
   python: 'def solution(input):\n    # Your code here\n    pass',
+  // The server makes these from the test cases while they are empty.
+  java: '',
+  c: '',
+  cpp: '',
 };
-const LANGUAGE_NAMES = { javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python' };
 
 const replaceAt = <T,>(list: T[], index: number, change: Partial<T>): T[] =>
   list.map((item, i) => (i === index ? { ...item, ...change } : item));
@@ -247,13 +250,17 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
 
             <details>
               <summary style={{ ...labelStyle, cursor: 'pointer' }}>Starter code that candidates see</summary>
-              {(['javascript', 'typescript', 'python'] as const).map((language) => (
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '6px 0 0' }}>
+                Leave Java, C and C++ empty to get starter code with the right types, made from your test cases.
+              </p>
+              {(Object.keys(CODE_LANGUAGES) as CodeLanguage[]).map((language) => (
                 <div key={language} style={{ marginTop: 10 }}>
-                  <Field label={LANGUAGE_NAMES[language]}>
+                  <Field label={CODE_LANGUAGES[language]}>
                     <textarea
                       rows={3}
                       spellCheck={false}
                       value={starterCode[language]}
+                      placeholder="Made from the test cases"
                       onChange={(e) => setStarterCode({ ...starterCode, [language]: e.target.value })}
                       style={code}
                     />

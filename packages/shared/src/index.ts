@@ -105,13 +105,19 @@ export interface Candidate {
   assignment?: AssessmentCandidate;
 }
 
-export interface StarterCode {
-  javascript: string;
-  typescript: string;
-  python: string;
-  cpp: string;
-  java: string;
-}
+/** The languages that candidates can write code in, with the names that people see. */
+export const CODE_LANGUAGES = {
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  python: 'Python 3',
+  java: 'Java',
+  c: 'C',
+  cpp: 'C++',
+} as const;
+
+export type CodeLanguage = keyof typeof CODE_LANGUAGES;
+
+export type StarterCode = Record<CodeLanguage, string>;
 
 export interface TestCase {
   id: string;

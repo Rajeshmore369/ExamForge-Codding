@@ -17,7 +17,7 @@ const run = (language, source, expected) =>
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.RUNNER_TOKEN}` },
     body: JSON.stringify({ language, source, tests: [{ args: [2, 3], timeLimitMs: 2000, memoryLimitMb: 256 }] }),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(60000),
   }).then(async (res) => {
     if (res.status === 401) throw new Error("the RUNNER_TOKEN is not the same on both servers");
     if (!res.ok) throw new Error(`the runner answered ${res.status}`);
@@ -28,6 +28,9 @@ const run = (language, source, expected) =>
 try {
   await run("python", "def solution(a, b):\n    return a + b", (r) => r === 5);
   await run("javascript", "function solution(a, b) { return a + b }", (r) => r === 5);
+  await run("java", "class Solution { int solution(int a, int b) { return a + b; } }", (r) => r === 5);
+  await run("c", "int solution(int a, int b) { return a + b; }", (r) => r === 5);
+  await run("cpp", "int solution(int a, int b) { return a + b; }", (r) => r === 5);
   await run("javascript", "function solution() { return require(\"os\").release() }", (r) => r.includes("gvisor"));
   console.log("The runner works and gVisor is on.");
 } catch (err) {

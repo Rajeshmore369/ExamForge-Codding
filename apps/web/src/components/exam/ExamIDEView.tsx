@@ -18,6 +18,7 @@ import {
   ExamSession,
   Assessment,
   CodeExecutionResponse,
+  CODE_LANGUAGES,
   isMcq,
   MAX_STRIKES,
 } from '@platform/shared';
@@ -29,11 +30,7 @@ import { ExamLanguage, useDrafts } from './useDrafts';
 import { CodeKeys } from './CodeKeys';
 import { useProctoring } from './useProctoring';
 
-const LANGUAGES: [ExamLanguage, string][] = [
-  ['javascript', 'JavaScript'],
-  ['typescript', 'TypeScript'],
-  ['python', 'Python 3'],
-];
+const LANGUAGES = Object.entries(CODE_LANGUAGES) as [ExamLanguage, string][];
 
 const STRAIGHT: Record<string, string> = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2014': '--' };
 /** Phone keyboards turn quotes and double hyphens into typographic ones, which break code. */
@@ -650,7 +647,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               {/* Buttons, because opening a list takes focus from the page on some phones, which looks like leaving it. */}
-              <div role="group" aria-label="Language" style={{ display: 'flex', borderRadius: 5, background: 'var(--bg-card)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+              <div role="group" aria-label="Language" style={{ display: 'flex', flexWrap: 'wrap', borderRadius: 5, background: 'var(--bg-card)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
                 {LANGUAGES.map(([id, name]) => (
                   <button
                     key={id}
@@ -951,13 +948,21 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                               background: 'var(--bg-card)',
                               border: '1px solid var(--border-color)',
                               display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: '4px 12px',
                               justifyContent: 'space-between',
                             }}
                           >
                             <span style={{ color: tc.passed ? 'var(--text-success)' : 'var(--text-danger)', fontWeight: 500 }}>
                               {tc.passed ? '✓' : '✗'} Case #{idx + 1} {tc.hidden ? '(Hidden)' : ''}
                             </span>
-                            {!tc.hidden && (
+                            {/* An error can have several lines. A compile error is the same for every case, so it is shown once. */}
+                            {!tc.hidden && tc.error && tc.error !== runResult.testCaseResults[idx - 1]?.error && (
+                              <pre style={{ width: '100%', margin: 0, color: 'var(--text-danger)', fontFamily: 'JetBrains Mono, monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                                {tc.error}
+                              </pre>
+                            )}
+                            {!tc.hidden && !tc.error && (
                               <span style={{ color: 'var(--text-secondary)' }}>
                                 Output: <code style={{ color: 'var(--text-primary)' }}>{tc.actualOutput}</code>
                               </span>

@@ -20,7 +20,8 @@ Company → HR → Job/Criteria → Candidates → Assessment → Assignment/Sec
 2. Copy `.env.example` to `.env` and set `RUNNER_TOKEN` (`openssl rand -hex 32`).
 3. Run `docker compose -f infra/docker/docker-compose.yml up -d`.
 4. Run `pnpm install`.
-   Then run `docker pull node:22-alpine` and `docker pull python:3.13-alpine` for the code runner.
+   Then get the languages for the code runner: `docker pull node:22-alpine`, `docker pull python:3.13-alpine`,
+   `docker pull eclipse-temurin:25-jdk-alpine` (Java) and `docker pull gcc:15` (C and C++, about 2 GB).
 5. Run `pnpm dev`.
 6. Sign in at http://localhost:3000 as `sarah.jenkins@nexuscloud.io` (HR manager) or `alex.recruiter@nexuscloud.io` (recruiter). The API creates this demo data in an empty database. It prints the demo password once, unless `SEED_PASSWORD` is set.
 
@@ -71,6 +72,12 @@ arrived. Nothing is sent to the addresses in the demo data. Notes from reviewers
 Candidate code runs only in `apps/runner`. Each test gets a new container with no network, no capabilities, a read-only
 filesystem, a non-root user, and limits on time, memory, CPU, processes and output. If the runner is not available, the
 API answers 503 and nothing is scored.
+
+Candidates can use JavaScript, TypeScript, Python 3, Java 25, C (gnu17) and C++20. In every language they write a function
+`solution` that receives the inputs of the test and returns the answer. Java, C and C++ are compiled once, in a container
+of their own, and the compiled program then runs in a new container for each test. Their starter code has the right types:
+`apps/api/src/starters.ts` reads them from the test cases. In C, arrays come with their sizes, and `returnSize` gives back
+the size of the result. Lists that mix text and numbers, such as `["PUT", 1, 2]`, arrive as text.
 
 The runner controls Docker, so treat it as privileged. In production, put it on its own host that holds no other secrets
 or data, make it reachable only from the API, and install [gVisor](https://gvisor.dev/docs/user_guide/install/) with

@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Draft, Question } from '@platform/shared';
+import { CodeLanguage, Draft, Question } from '@platform/shared';
 import { api, ApiError } from '../../lib/api';
 
 const SAVE_EVERY_MS = 2000;
 
-export type ExamLanguage = 'javascript' | 'typescript' | 'python';
+export type ExamLanguage = CodeLanguage;
 
 const starterOf = (question: Question, language: ExamLanguage) => question.starterCode?.[language] ?? '';
 const keyOf = (questionId: string, language: string) => `${questionId}:${language}`;

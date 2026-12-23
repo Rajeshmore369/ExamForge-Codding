@@ -10,10 +10,12 @@ import type {
   Submission,
   TestCaseResult,
 } from '@platform/shared';
+import { isMcq } from '@platform/shared';
 import { db } from './db';
 import { emails, sendEmail } from './email';
 import { closeMonitoring } from './proctoring';
 import { CodeSandbox, isSupportedLanguage, RunnerUnavailableError } from './sandbox';
+import { starterCodeOf } from './starters';
 
 const INVITATION_DAYS = 7;
 const EXPIRY_CHECK_MS = 5000;
@@ -191,7 +193,7 @@ function ungradedDrafts(session: ExamSession): Question[] {
   return db.assessments.get(session.assessmentId)!.questions.filter((question) => {
     const draft = session.drafts?.[question.id];
     if (!draft?.sourceCode.trim()) return false;
-    const starter = question.starterCode?.[draft.language as keyof typeof question.starterCode];
+    const starter = isSupportedLanguage(draft.language) ? starterCodeOf(question)[draft.language] : undefined;
     const submitted = session.submissions[question.id];
     return (
       draft.sourceCode.trim() !== starter?.trim() &&
@@ -366,8 +368,12 @@ export const candidateSession = (session: ExamSession): ExamSession => ({
 
 export const candidateAssessment = (assessment: Assessment): Assessment => ({
   ...assessment,
-  questions: assessment.questions.map(({ correctOptionIds: _correct, explanation: _explanation, ...q }) => ({
-    ...q,
-    testCases: q.testCases.filter((tc) => !tc.hidden),
-  })),
+  questions: assessment.questions.map((question) => {
+    const { correctOptionIds: _correct, explanation: _explanation, ...q } = question;
+    return {
+      ...q,
+      ...(isMcq(q) ? {} : { starterCode: starterCodeOf(question) }),
+      testCases: q.testCases.filter((tc) => !tc.hidden),
+    };
+  }),
 });
