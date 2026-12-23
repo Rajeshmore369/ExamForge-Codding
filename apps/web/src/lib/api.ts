@@ -16,11 +16,22 @@ import {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
+export interface StaffSession {
+  user: User;
+  company: Company;
+  demoResetEnabled: boolean;
+}
+
+/** Fired when a staff request is refused because the session has ended. */
+export const SIGNED_OUT_EVENT = 'staff-signed-out';
+const CANDIDATE_OR_AUTH_PATH = /^\/(auth|exam|proctoring)\//;
+
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
   try {
     const res = await fetch(url, {
       ...options,
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...(options?.headers || {}),
@@ -28,6 +39,9 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
     });
 
     if (!res.ok) {
+      if (res.status === 401 && !CANDIDATE_OR_AUTH_PATH.test(endpoint)) {
+        window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+      }
       const errJson = await res.json().catch(() => ({}));
       throw new Error(errJson?.error?.message || `API error (${res.status}): ${res.statusText}`);
     }
@@ -42,7 +56,12 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   // Auth & Stats
-  getMe: () => request<{ user: User; company: Company }>('/auth/me'),
+  getMe: () => request<StaffSession>('/auth/me'),
+  login: (email: string, password: string) =>
+    request<StaffSession>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  registerCompany: (data: { companyName: string; adminName: string; adminEmail: string; password: string }) =>
+    request<StaffSession>('/auth/register-company', { method: 'POST', body: JSON.stringify(data) }),
+  logout: () => request<{ success: boolean }>('/auth/logout', { method: 'POST' }),
   getStats: () =>
     request<{
       totalCandidates: number;
@@ -182,7 +201,7 @@ export const api = {
   // Reports & Audits
   getCandidateReport: (candidateId: string) =>
     request<CandidateReport>(`/reports/candidates/${candidateId}`),
-  updateDecision: (candidateId: string, decision: { status: string; notes?: string; updatedBy?: string }) =>
+  updateDecision: (candidateId: string, decision: { status: string; notes?: string }) =>
     request<any>(`/reports/candidates/${candidateId}/decision`, {
       method: 'POST',
       body: JSON.stringify(decision),

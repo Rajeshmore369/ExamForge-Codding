@@ -21,5 +21,8 @@ Company → HR → Job/Criteria → Candidates → Assessment → Assignment/Sec
 4. Run `pnpm install`.
 5. Run `pnpm db:generate` and `pnpm db:migrate`.
 6. Run `pnpm dev`.
+7. Sign in at http://localhost:3000 as `sarah.jenkins@nexuscloud.io` (HR manager) or `alex.recruiter@nexuscloud.io` (recruiter). The API prints the demo password on start unless `SEED_PASSWORD` is set.
+
+Run `pnpm test` for the login and access tests.
 
 The repository is intentionally production-oriented but the AI models, email provider, object storage credentials, and hardened sandbox runtime must be configured before production use.

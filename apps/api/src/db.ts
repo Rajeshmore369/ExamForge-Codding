@@ -1,3 +1,6 @@
+import { randomBytes } from 'crypto';
+import { isProduction } from './env';
+import { hashPasswordSync } from './password';
 import {
   Company,
   User,
@@ -15,9 +18,23 @@ import {
   CandidateReport,
 } from '@platform/shared';
 
+/** Password for the demo staff accounts. Without one in production, those accounts cannot sign in. */
+function demoPasswordHash(): string | undefined {
+  let password = process.env.SEED_PASSWORD;
+  if (!password && !isProduction) {
+    password = randomBytes(12).toString('base64url');
+    console.log(`\n🔑 Demo staff password for this run: ${password}\n   Set SEED_PASSWORD in .env to choose your own.\n`);
+  }
+  return password ? hashPasswordSync(password) : undefined;
+}
+
+const DEMO_PASSWORD_HASH = demoPasswordHash();
+
 export class MemoryDatabase {
   companies: Map<string, Company> = new Map();
   users: Map<string, User> = new Map();
+  // Kept apart from users so a hash can never be returned with a user record.
+  passwordHashes: Map<string, string> = new Map();
   jobs: Map<string, Job> = new Map();
   candidates: Map<string, Candidate> = new Map();
   assessments: Map<string, Assessment> = new Map();
@@ -34,6 +51,7 @@ export class MemoryDatabase {
   public reset() {
     this.companies.clear();
     this.users.clear();
+    this.passwordHashes.clear();
     this.jobs.clear();
     this.candidates.clear();
     this.assessments.clear();
@@ -80,7 +98,10 @@ export class MemoryDatabase {
         updatedAt: now,
       },
     ];
-    users.forEach((u) => this.users.set(u.id, u));
+    users.forEach((u) => {
+      this.users.set(u.id, u);
+      if (DEMO_PASSWORD_HASH) this.passwordHashes.set(u.id, DEMO_PASSWORD_HASH);
+    });
 
     // 3. Jobs
     const jobs: Job[] = [

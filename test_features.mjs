@@ -1,4 +1,17 @@
+// Needs a running API and SEED_PASSWORD set to the same value the API uses.
+let cookie = '';
+const fetch = (url, options = {}) =>
+  globalThis.fetch(url, { ...options, headers: { ...options.headers, Cookie: cookie } });
+
 async function runTests() {
+  const login = await fetch('http://localhost:4000/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'sarah.jenkins@nexuscloud.io', password: process.env.SEED_PASSWORD ?? '' }),
+  });
+  if (!login.ok) throw new Error(`Sign-in failed (${login.status}). Set SEED_PASSWORD.`);
+  cookie = login.headers.get('set-cookie').split(';')[0];
+
   console.log('--- TESTING HIRING DECISIONS & AUTOMATED EMAILS ---');
   
   // Test 1: Request Re-Exam (Retry)
@@ -8,7 +21,6 @@ async function runTests() {
     body: JSON.stringify({
       status: 'RE_EXAM_REQUESTED',
       notes: 'Candidate encountered momentary network disconnect. Granted second attempt.',
-      updatedBy: 'Sarah Jenkins',
     }),
   });
   const retryData = await retryRes.json();
@@ -28,20 +40,18 @@ async function runTests() {
     body: JSON.stringify({
       status: 'REJECTED',
       notes: 'Multiple proctoring integrity flags (5 strikes recorded). Candidate did not meet benchmark.',
-      updatedBy: 'Sarah Jenkins',
     }),
   });
   const rejData = await rejRes.json();
   console.log('2. Rejection Decision Response:', rejData);
 
   // Test 3: Shortlist Candidate
-  const slRes = await fetch('http://localhost:4000/api/v1/reports/candidates/cand_1/decision', {
+  const slRes = await fetch('http://localhost:4000/api/v1/reports/candidates/cand_3/decision', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       status: 'SHORTLISTED',
       notes: 'Exceptional 100/100 score on algorithms and clean proctoring trust.',
-      updatedBy: 'Sarah Jenkins',
     }),
   });
   const slData = await slRes.json();
@@ -86,4 +96,7 @@ async function runTests() {
   console.log('\n--- ALL VERIFICATION TESTS PASSED SUCCESSFULLY! ---');
 }
 
-runTests().catch(console.error);
+runTests().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

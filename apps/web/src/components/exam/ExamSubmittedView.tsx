@@ -8,7 +8,7 @@ import { stopAllProctoringStreams } from '../../lib/proctoringEngine';
 interface ExamSubmittedViewProps {
   session: ExamSession;
   report?: CandidateReport;
-  onViewReportAsHr: (candidateId: string) => void;
+  onViewReportAsHr?: (candidateId: string) => void;
   onReturnToPortal: () => void;
 }
 
@@ -139,7 +139,7 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button
+          {onViewReportAsHr && <button
             onClick={() => onViewReportAsHr(session.candidateId)}
             style={{
               display: 'flex',
@@ -157,7 +157,7 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
             }}
           >
             Inspect Candidate Report in HR Portal <ArrowRight size={14} />
-          </button>
+          </button>}
 
           <button
             onClick={onReturnToPortal}

@@ -1,10 +1,25 @@
-import 'dotenv/config';
+import { demoResetEnabled, webOrigin } from './env';
+import { randomUUID } from 'crypto';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { z } from 'zod';
 import { db } from './db';
 import { CodeSandbox } from './sandbox';
 import { EmailService } from './email';
+import {
+  AttemptLimiter,
+  endStaffSession,
+  examSessionOf,
+  requireExamSession,
+  requireRole,
+  requireStaff,
+  requireTrustedOrigin,
+  staffOf,
+  startExamSession,
+  startStaffSession,
+} from './auth';
+import { hashPassword, verifyPassword } from './password';
 import {
   Candidate,
   Job,
@@ -22,11 +37,38 @@ const app = express();
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(
   cors({
-    origin: '*',
+    origin: webOrigin,
     credentials: true,
   }),
 );
+app.use(requireTrustedOrigin);
 app.use(express.json({ limit: '25mb' }));
+
+const MINUTE = 60_000;
+const loginByAccount = new AttemptLimiter(10, 15 * MINUTE);
+const loginByIp = new AttemptLimiter(50, 15 * MINUTE);
+const registerByIp = new AttemptLimiter(10, 60 * MINUTE);
+const examCodeByIp = new AttemptLimiter(20, 15 * MINUTE);
+
+const managers = requireRole('COMPANY_ADMIN', 'HR_MANAGER');
+
+const tooManyAttempts = (res: Response) =>
+  res.status(429).json({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many attempts. Please try again later.' } });
+
+const invalidInput = (res: Response, error: z.ZodError) =>
+  res.status(400).json({
+    error: { code: 'INVALID_INPUT', message: error.issues.map((i) => i.message).join('. ') },
+  });
+
+/** Returns the record only when it belongs to the signed-in user's company. */
+function owned<T extends { companyId: string }>(res: Response, map: Map<string, T>, id: unknown): T | undefined {
+  const record = typeof id === 'string' ? map.get(id) : undefined;
+  return record?.companyId === staffOf(res).company.id ? record : undefined;
+}
+
+function ownedList<T extends { companyId: string }>(res: Response, map: Map<string, T>): T[] {
+  return Array.from(map.values()).filter((record) => record.companyId === staffOf(res).company.id);
+}
 
 const getParam = (val: string | string[] | undefined): string => {
   if (Array.isArray(val)) return val[0] || '';
@@ -61,63 +103,110 @@ app.get('/api/v1', (_req, res) =>
 // ----------------------------------------------------
 // Auth Routes
 // ----------------------------------------------------
-app.post('/api/v1/auth/login', (req: Request, res: Response) => {
-  const { email } = req.body;
-  const user = Array.from(db.users.values()).find((u) => u.email === email) ?? Array.from(db.users.values())[0];
-  const company = user ? db.companies.get(user.companyId ?? 'comp_1') : Array.from(db.companies.values())[0];
-
-  res.json({
-    data: {
-      token: 'demo-jwt-token-recruitment-platform',
-      user,
-      company,
-    },
-  });
+const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().max(254),
+  password: z.string().min(1).max(200),
 });
 
-app.post('/api/v1/auth/register-company', (req: Request, res: Response) => {
-  const { companyName, companyEmail, adminName, adminEmail } = req.body;
-  const now = new Date().toISOString();
-  const companyId = `comp_${Date.now()}`;
-  const userId = `usr_${Date.now()}`;
+app.post('/api/v1/auth/login', async (req: Request, res: Response) => {
+  const input = loginSchema.safeParse(req.body);
+  if (!input.success) {
+    return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Email and password are required' } });
+  }
+  const { email, password } = input.data;
+  const ip = req.ip ?? 'unknown';
+  const accountKey = `${ip}|${email}`;
+  if (!loginByIp.take(ip) || !loginByAccount.take(accountKey)) return tooManyAttempts(res);
 
+  const user = Array.from(db.users.values()).find((u) => u.email.toLowerCase() === email);
+  const valid = await verifyPassword(password, user && db.passwordHashes.get(user.id));
+  const company = db.companies.get(user?.companyId ?? '');
+  if (!valid || !user || !company) {
+    return res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Incorrect email or password' } });
+  }
+
+  loginByIp.release(ip);
+  loginByAccount.release(accountKey);
+  startStaffSession(req, res, user.id);
+  res.json({ data: { user, company, demoResetEnabled } });
+});
+
+const registerSchema = z.object({
+  companyName: z.string().trim().min(1, 'Company name is required').max(200),
+  companyEmail: z.string().trim().toLowerCase().pipe(z.email('A valid company email is required')).optional(),
+  adminName: z.string().trim().min(1, 'Your name is required').max(200),
+  adminEmail: z.string().trim().toLowerCase().pipe(z.email('A valid email is required')),
+  password: z.string().min(12, 'Password must be at least 12 characters').max(200),
+});
+
+app.post('/api/v1/auth/register-company', async (req: Request, res: Response) => {
+  if (!registerByIp.take(req.ip ?? 'unknown')) return tooManyAttempts(res);
+  const input = registerSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { companyName, companyEmail, adminName, adminEmail, password } = input.data;
+
+  const passwordHash = await hashPassword(password);
+  // Checked after the only await, so two simultaneous requests cannot both register the email.
+  if (Array.from(db.users.values()).some((u) => u.email.toLowerCase() === adminEmail)) {
+    return res.status(409).json({ error: { code: 'EMAIL_IN_USE', message: 'This email is already registered' } });
+  }
+
+  const now = new Date().toISOString();
   const company = {
-    id: companyId,
-    name: companyName || 'My Organization',
-    email: companyEmail || 'admin@myorg.io',
+    id: `comp_${randomUUID()}`,
+    name: companyName,
+    email: companyEmail ?? adminEmail,
     createdAt: now,
     updatedAt: now,
   };
-  db.companies.set(company.id, company);
-
   const user = {
-    id: userId,
-    name: adminName || 'Admin User',
-    email: adminEmail || 'admin@myorg.io',
+    id: `usr_${randomUUID()}`,
+    name: adminName,
+    email: adminEmail,
     role: 'COMPANY_ADMIN' as const,
     companyId: company.id,
     createdAt: now,
     updatedAt: now,
   };
+  db.companies.set(company.id, company);
   db.users.set(user.id, user);
+  db.passwordHashes.set(user.id, passwordHash);
 
-  res.json({ data: { company, user, token: 'demo-jwt-token' } });
+  startStaffSession(req, res, user.id);
+  res.status(201).json({ data: { user, company, demoResetEnabled } });
 });
 
-app.get('/api/v1/auth/me', (_req: Request, res: Response) => {
-  const user = Array.from(db.users.values())[0];
-  const company = db.companies.get(user.companyId ?? 'comp_1');
-  res.json({ data: { user, company } });
+app.post('/api/v1/auth/logout', (req: Request, res: Response) => {
+  endStaffSession(req, res);
+  res.json({ data: { success: true } });
 });
+
+app.get('/api/v1/auth/me', requireStaff, (_req: Request, res: Response) => {
+  res.json({ data: { ...staffOf(res), demoResetEnabled } });
+});
+
+// Everything under these paths belongs to signed-in staff. Candidate exam routes are guarded separately.
+app.use(
+  [
+    '/api/v1/company',
+    '/api/v1/jobs',
+    '/api/v1/candidates',
+    '/api/v1/assessments',
+    '/api/v1/reports',
+    '/api/v1/audit-logs',
+    '/api/v1/reset',
+  ],
+  requireStaff,
+);
 
 // ----------------------------------------------------
 // Company Stats & Users
 // ----------------------------------------------------
 app.get('/api/v1/company/stats', (_req: Request, res: Response) => {
-  const candidates = Array.from(db.candidates.values());
-  const jobs = Array.from(db.jobs.values());
-  const assessments = Array.from(db.assessments.values());
-  const sessions = Array.from(db.examSessions.values());
+  const candidates = ownedList(res, db.candidates);
+  const jobs = ownedList(res, db.jobs);
+  const assessments = ownedList(res, db.assessments);
+  const sessions = Array.from(db.examSessions.values()).filter((s) => owned(res, db.candidates, s.candidateId));
 
   const completed = candidates.filter((c) => c.status === 'COMPLETED').length;
   const inProgress = candidates.filter((c) => c.status === 'IN_PROGRESS').length;
@@ -144,15 +233,15 @@ app.get('/api/v1/company/stats', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/v1/company/users', (_req: Request, res: Response) => {
-  res.json({ data: Array.from(db.users.values()) });
+app.get('/api/v1/company/users', managers, (_req: Request, res: Response) => {
+  res.json({ data: Array.from(db.users.values()).filter((u) => u.companyId === staffOf(res).company.id) });
 });
 
 // ----------------------------------------------------
 // Jobs Management
 // ----------------------------------------------------
 app.get('/api/v1/jobs', (_req: Request, res: Response) => {
-  const jobs = Array.from(db.jobs.values()).map((job) => {
+  const jobs = ownedList(res, db.jobs).map((job) => {
     const candidateCount = Array.from(db.candidates.values()).filter((c) => c.jobId === job.id).length;
     return { ...job, candidateCount };
   });
@@ -163,13 +252,13 @@ app.post('/api/v1/jobs', (req: Request, res: Response) => {
   const { title, department, description, requirements, passingScore } = req.body;
   const now = new Date().toISOString();
   const newJob: Job = {
-    id: `job_${Date.now()}`,
+    id: `job_${randomUUID()}`,
     title: title || 'Software Engineer',
     department: department || 'Engineering',
     description: description || 'Responsible for full stack feature engineering.',
     requirements: Array.isArray(requirements) ? requirements : ['TypeScript', 'System Design'],
     passingScore: passingScore || 70,
-    companyId: 'comp_1',
+    companyId: staffOf(res).company.id,
     createdAt: now,
     updatedAt: now,
   };
@@ -177,8 +266,8 @@ app.post('/api/v1/jobs', (req: Request, res: Response) => {
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
-    userName: 'Sarah Jenkins',
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
     action: 'CREATED_JOB',
     entityType: 'Job',
     entityId: newJob.id,
@@ -189,16 +278,29 @@ app.post('/api/v1/jobs', (req: Request, res: Response) => {
   res.status(201).json({ data: newJob });
 });
 
+const jobPatchSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  department: z.string().max(200).optional(),
+  description: z.string().max(20_000).optional(),
+  requirements: z.array(z.string().max(500)).max(100).optional(),
+  passingScore: z.number().min(0).max(100).optional(),
+});
+
 app.patch('/api/v1/jobs/:id', (req: Request, res: Response) => {
   const id = getParam(req.params.id);
-  const job = db.jobs.get(id);
+  const job = owned(res, db.jobs, id);
   if (!job) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Job not found' } });
-  Object.assign(job, req.body, { updatedAt: new Date().toISOString() });
+  const input = jobPatchSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  Object.assign(job, input.data, { updatedAt: new Date().toISOString() });
   res.json({ data: job });
 });
 
-app.delete('/api/v1/jobs/:id', (req: Request, res: Response) => {
+app.delete('/api/v1/jobs/:id', managers, (req: Request, res: Response) => {
   const id = getParam(req.params.id);
+  if (!owned(res, db.jobs, id)) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Job not found' } });
+  }
   db.jobs.delete(id);
   res.json({ data: { success: true } });
 });
@@ -207,7 +309,7 @@ app.delete('/api/v1/jobs/:id', (req: Request, res: Response) => {
 // Candidate Management
 // ----------------------------------------------------
 app.get('/api/v1/candidates', (_req: Request, res: Response) => {
-  const list = Array.from(db.candidates.values()).map((c) => {
+  const list = ownedList(res, db.candidates).map((c) => {
     const job = c.jobId ? db.jobs.get(c.jobId) : undefined;
     const assignment = Array.from(db.assignments.values()).find((a) => a.candidateId === c.id);
     return { ...c, jobTitle: job?.title ?? c.jobTitle, assignment };
@@ -218,8 +320,8 @@ app.get('/api/v1/candidates', (_req: Request, res: Response) => {
 app.post('/api/v1/candidates', (req: Request, res: Response) => {
   const { name, email, phone, jobId, status } = req.body;
   const now = new Date().toISOString();
-  const id = `cand_${Date.now()}`;
-  const job = jobId ? db.jobs.get(jobId) : undefined;
+  const id = `cand_${randomUUID()}`;
+  const job = owned(res, db.jobs, jobId);
 
   const candidate: Candidate = {
     id,
@@ -227,8 +329,8 @@ app.post('/api/v1/candidates', (req: Request, res: Response) => {
     email: email || `candidate_${Date.now()}@example.com`,
     phone: phone || '+1 (555) 000-0000',
     status: (status as CandidateStatus) || 'APPLIED',
-    companyId: 'comp_1',
-    jobId,
+    companyId: staffOf(res).company.id,
+    jobId: job?.id,
     jobTitle: job?.title,
     createdAt: now,
     updatedAt: now,
@@ -237,8 +339,8 @@ app.post('/api/v1/candidates', (req: Request, res: Response) => {
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
-    userName: 'Sarah Jenkins',
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
     action: 'ADDED_CANDIDATE',
     entityType: 'Candidate',
     entityId: candidate.id,
@@ -259,16 +361,17 @@ app.post('/api/v1/candidates/import', (req: Request, res: Response) => {
   const created: Candidate[] = [];
 
   for (const item of candidates) {
-    const id = `cand_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const id = `cand_${randomUUID()}`;
+    const job = owned(res, db.jobs, item.jobId);
     const cand: Candidate = {
       id,
       name: item.name,
       email: item.email,
       phone: item.phone,
       status: 'APPLIED',
-      companyId: 'comp_1',
-      jobId: item.jobId || 'job_1',
-      jobTitle: item.jobTitle || 'Senior Full-Stack Engineer',
+      companyId: staffOf(res).company.id,
+      jobId: job?.id,
+      jobTitle: job?.title,
       createdAt: now,
       updatedAt: now,
     };
@@ -279,11 +382,21 @@ app.post('/api/v1/candidates/import', (req: Request, res: Response) => {
   res.status(201).json({ data: created, count: created.length });
 });
 
+// Outcomes such as HIRED and REJECTED are set only through the decision route.
+const candidatePatchSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  email: z.email().max(254).optional(),
+  phone: z.string().max(50).optional(),
+  status: z.enum(['APPLIED', 'SCREENING', 'ELIGIBLE']).optional(),
+});
+
 app.patch('/api/v1/candidates/:id', (req: Request, res: Response) => {
   const id = getParam(req.params.id);
-  const cand = db.candidates.get(id);
+  const cand = owned(res, db.candidates, id);
   if (!cand) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Candidate not found' } });
-  Object.assign(cand, req.body, { updatedAt: new Date().toISOString() });
+  const input = candidatePatchSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  Object.assign(cand, input.data, { updatedAt: new Date().toISOString() });
   res.json({ data: cand });
 });
 
@@ -291,12 +404,12 @@ app.patch('/api/v1/candidates/:id', (req: Request, res: Response) => {
 // Assessments & Authoring
 // ----------------------------------------------------
 app.get('/api/v1/assessments', (_req: Request, res: Response) => {
-  res.json({ data: Array.from(db.assessments.values()) });
+  res.json({ data: ownedList(res, db.assessments) });
 });
 
 app.get('/api/v1/assessments/:id', (req: Request, res: Response) => {
   const id = getParam(req.params.id);
-  const asm = db.assessments.get(id);
+  const asm = owned(res, db.assessments, id);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
   res.json({ data: asm });
 });
@@ -304,8 +417,8 @@ app.get('/api/v1/assessments/:id', (req: Request, res: Response) => {
 app.post('/api/v1/assessments', (req: Request, res: Response) => {
   const { title, description, durationMinutes, passingScore, jobId, questions } = req.body;
   const now = new Date().toISOString();
-  const asmId = `asm_${Date.now()}`;
-  const job = jobId ? db.jobs.get(jobId) : undefined;
+  const asmId = `asm_${randomUUID()}`;
+  const job = owned(res, db.jobs, jobId);
 
   const assessment: Assessment = {
     id: asmId,
@@ -313,10 +426,10 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
     description: description || 'Technical coding assessment',
     durationMinutes: Number(durationMinutes) || 60,
     passingScore: Number(passingScore) || 70,
-    companyId: 'comp_1',
-    jobId,
+    companyId: staffOf(res).company.id,
+    jobId: job?.id,
     jobTitle: job?.title,
-    questions: Array.isArray(questions) ? questions : Array.from(db.questions.values()).slice(0, 2),
+    questions: Array.isArray(questions) ? questions : ownedList(res, db.assessments).flatMap((a) => a.questions).slice(0, 2),
     rules: [
       'Webcam & microphone required',
       'Tab switching is recorded',
@@ -330,8 +443,8 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
-    userName: 'Sarah Jenkins',
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
     action: 'CREATED_ASSESSMENT',
     entityType: 'Assessment',
     entityId: assessment.id,
@@ -344,12 +457,12 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
 
 app.post('/api/v1/assessments/:id/questions', (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
-  const asm = db.assessments.get(asmId);
+  const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
 
   const { title, description, inputFormat, outputFormat, constraints, difficulty, marks, starterCode, testCases } = req.body;
   const now = new Date().toISOString();
-  const qId = `q_${Date.now()}`;
+  const qId = `q_${randomUUID()}`;
 
   const question: Question = {
     id: qId,
@@ -389,16 +502,19 @@ app.post('/api/v1/assessments/:id/questions', (req: Request, res: Response) => {
 app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
   const qId = getParam(req.params.questionId);
-  const asm = db.assessments.get(asmId);
+  const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
 
   asm.questions = asm.questions.filter((q) => q.id !== qId);
-  db.questions.delete(qId);
+  // The question may still be used elsewhere, including by another company.
+  if (!Array.from(db.assessments.values()).some((a) => a.questions.some((q) => q.id === qId))) {
+    db.questions.delete(qId);
+  }
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
-    userName: 'Sarah Jenkins',
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
     action: 'REMOVED_QUESTION',
     entityType: 'Assessment',
     entityId: asm.id,
@@ -412,7 +528,7 @@ app.delete('/api/v1/assessments/:id/questions/:questionId', (req: Request, res: 
 // Assign candidate & generate secret code + Dispatch email
 app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
-  const asm = db.assessments.get(asmId);
+  const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
 
   const { candidateIds } = req.body;
@@ -420,7 +536,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
   const assignments: any[] = [];
 
   for (const candId of ids) {
-    const candidate = db.candidates.get(candId);
+    const candidate = owned(res, db.candidates, candId);
     if (!candidate) continue;
 
     const secretCode = `CODE-${candidate.name.split(' ').map((n) => n[0]).join('').toUpperCase()}${Math.floor(10 + Math.random() * 90)}`;
@@ -457,8 +573,8 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
-    userName: 'Sarah Jenkins',
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
     action: 'ASSIGNED_ASSESSMENT',
     entityType: 'Assessment',
     entityId: asm.id,
@@ -475,13 +591,17 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
 
 // Step 1: Candidate Authenticate with Secret Code & Email
 app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
-  const { secretCode } = req.body;
-  if (!secretCode) {
+  const { secretCode } = req.body ?? {};
+  if (!secretCode || typeof secretCode !== 'string') {
     return res.status(400).json({ error: { code: 'MISSING_SECRET_CODE', message: 'Secret code is required' } });
   }
 
-  const assignment = db.assignments.get(secretCode.trim().toUpperCase());
-  if (!assignment) {
+  const ip = req.ip ?? 'unknown';
+  if (!examCodeByIp.take(ip)) return tooManyAttempts(res);
+  const code = secretCode.trim().toUpperCase();
+  const assignment = db.assignments.get(code);
+  // Compared with the code itself because the map is also keyed by assignment ID.
+  if (!assignment || assignment.secretCode !== code) {
     return res.status(404).json({ error: { code: 'INVALID_CODE', message: 'Secret exam code not found or expired.' } });
   }
 
@@ -528,6 +648,8 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
     };
     db.examSessions.set(session.id, session);
   }
+  examCodeByIp.release(ip);
+  startExamSession(req, res, session.id);
 
   res.json({
     data: {
@@ -545,12 +667,9 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
 });
 
 // Step 2: Pre-check submission (camera, mic, browser)
-app.post('/api/v1/exam/precheck', (req: Request, res: Response) => {
-  const { sessionId, camera, microphone, browser, latency } = req.body;
-  const session = db.examSessions.get(sessionId);
-  if (!session) {
-    return res.status(404).json({ error: { code: 'SESSION_NOT_FOUND', message: 'Exam session not found' } });
-  }
+app.post('/api/v1/exam/precheck', requireExamSession, (req: Request, res: Response) => {
+  const { camera, microphone, browser, latency } = req.body;
+  const session = examSessionOf(res);
 
   session.hardwareChecks = {
     camera: Boolean(camera),
@@ -565,12 +684,8 @@ app.post('/api/v1/exam/precheck', (req: Request, res: Response) => {
 });
 
 // Step 3: Start Exam
-app.post('/api/v1/exam/start', (req: Request, res: Response) => {
-  const { sessionId } = req.body;
-  const session = db.examSessions.get(sessionId);
-  if (!session) {
-    return res.status(404).json({ error: { code: 'SESSION_NOT_FOUND', message: 'Exam session not found' } });
-  }
+app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response) => {
+  const session = examSessionOf(res);
 
   const now = new Date();
   session.state = 'IN_PROGRESS';
@@ -586,9 +701,11 @@ app.post('/api/v1/exam/start', (req: Request, res: Response) => {
 });
 
 // Step 4: Run Code (Against public & sample test cases)
-app.post('/api/v1/exam/:sessionId/run-code', async (req: Request, res: Response) => {
+app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, async (req: Request, res: Response) => {
   const { questionId, language, sourceCode, customInput } = req.body;
-  const question = db.questions.get(questionId);
+  const question = db.assessments
+    .get(examSessionOf(res).assessmentId)
+    ?.questions.find((q) => q.id === questionId);
 
   let testCases = question ? question.testCases.filter((tc) => !tc.hidden) : [];
   if (customInput) {
@@ -610,15 +727,14 @@ app.post('/api/v1/exam/:sessionId/run-code', async (req: Request, res: Response)
 });
 
 // Step 5: Submit Question Solution (Evaluated against ALL test cases including hidden)
-app.post('/api/v1/exam/:sessionId/submissions', async (req: Request, res: Response) => {
+app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, async (req: Request, res: Response) => {
   const sessionId = getParam(req.params.sessionId);
   const { questionId, language, sourceCode } = req.body;
-  const session = db.examSessions.get(sessionId);
-  if (!session) {
-    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Exam session not found' } });
-  }
+  const session = examSessionOf(res);
 
-  const question = db.questions.get(questionId);
+  const question = db.assessments
+    .get(examSessionOf(res).assessmentId)
+    ?.questions.find((q) => q.id === questionId);
   if (!question) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   }
@@ -660,12 +776,8 @@ app.post('/api/v1/exam/:sessionId/submissions', async (req: Request, res: Respon
 });
 
 // Step 6: Finalize & Submit Complete Exam
-app.post('/api/v1/exam/:sessionId/submit', async (req: Request, res: Response) => {
-  const sessionId = getParam(req.params.sessionId);
-  const session = db.examSessions.get(sessionId);
-  if (!session) {
-    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Exam session not found' } });
-  }
+app.post('/api/v1/exam/:sessionId/submit', requireExamSession, async (req: Request, res: Response) => {
+  const session = examSessionOf(res);
 
   const now = new Date().toISOString();
   session.state = 'COMPLETED';
@@ -727,7 +839,7 @@ app.post('/api/v1/exam/:sessionId/submit', async (req: Request, res: Response) =
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
+    companyId: candidate?.companyId ?? '',
     userName: candidate?.name || 'Candidate',
     action: 'EXAM_SUBMITTED',
     entityType: 'ExamSession',
@@ -738,7 +850,7 @@ app.post('/api/v1/exam/:sessionId/submit', async (req: Request, res: Response) =
 
   // Dispatch Score Digest to HR
   EmailService.sendHrScoreDigest({
-    hrEmail: 'sarah.jenkins@nexuscloud.io',
+    hrEmail: db.companies.get(candidate?.companyId ?? '')?.email ?? '',
     candidateName: candidate?.name || 'Candidate',
     score: totalScore,
     maxScore: totalPossible,
@@ -753,13 +865,9 @@ app.post('/api/v1/exam/:sessionId/submit', async (req: Request, res: Response) =
 // ----------------------------------------------------
 // AI Proctoring Telemetry with Evidence Snapshots
 // ----------------------------------------------------
-app.post('/api/v1/proctoring/:sessionId/events', (req: Request, res: Response) => {
-  const sessionId = getParam(req.params.sessionId);
+app.post('/api/v1/proctoring/:sessionId/events', requireExamSession, (req: Request, res: Response) => {
   const { type, severity, evidenceBase64, evidenceUrl, metadata } = req.body;
-  const session = db.examSessions.get(sessionId);
-  if (!session) {
-    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Exam session not found' } });
-  }
+  const session = examSessionOf(res);
 
   const now = new Date().toISOString();
   const event: ProctoringEvent = {
@@ -823,114 +931,48 @@ app.post('/api/v1/proctoring/:sessionId/events', (req: Request, res: Response) =
   });
 });
 
-app.get('/api/v1/proctoring/:sessionId/timeline', (req: Request, res: Response) => {
-  const sessionId = getParam(req.params.sessionId);
-  const session = db.examSessions.get(sessionId);
-  if (!session) {
+app.get('/api/v1/proctoring/:sessionId/timeline', requireStaff, (req: Request, res: Response) => {
+  const session = db.examSessions.get(getParam(req.params.sessionId));
+  if (!session || !owned(res, db.candidates, session.candidateId)) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session not found' } });
   }
   res.json({ data: session.proctoringSession });
 });
 
+// A report exists only once the candidate has submitted an exam.
 app.get('/api/v1/reports/candidates/:id', (req: Request, res: Response) => {
-  const candId = getParam(req.params.id);
-  let report = db.candidateReports.get(candId);
-
+  const candidate = owned(res, db.candidates, req.params.id);
+  const report = candidate && db.candidateReports.get(candidate.id);
   if (!report) {
-    const candidate = db.candidates.get(candId);
-    if (!candidate) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Candidate not found' } });
-    const session = db.examSessions.get(`sess_${candId}`) || Array.from(db.examSessions.values())[0];
-    const asm = db.assessments.get('asm_1') || Array.from(db.assessments.values())[0];
-    const job = candidate.jobId ? db.jobs.get(candidate.jobId) : undefined;
-    const assignment = db.assignments.get(`asgn_${candId}`) || {
-      id: `asgn_${candId}`,
-      assessmentId: asm.id,
-      candidateId: candidate.id,
-      secretCode: 'CODE-DEMO',
-      state: 'COMPLETED' as const,
-    };
-
-    report = {
-      candidate,
-      job,
-      assessment: asm,
-      assignment,
-      session,
-      summary: {
-        finalScore: session?.totalScore ?? 85,
-        maxScore: 100,
-        percentage: session?.totalScore ?? 85,
-        passed: (session?.totalScore ?? 85) >= (asm?.passingScore || 70),
-        timeSpentMinutes: 38,
-        integrityScore: session?.proctoringSession?.trustScore ?? 94,
-        integrityRisk: (session?.proctoringSession?.trustScore ?? 94) < 70 ? 'HIGH' : 'LOW',
-        submissionsCount: Object.keys(session?.submissions ?? {}).length || 3,
-        totalViolations: session?.proctoringSession?.events?.length ?? 0,
-      },
-      decision: {
-        status: candidate.status === 'HIRED' ? 'SHORTLISTED' : candidate.status === 'REJECTED' ? 'REJECTED' : 'PENDING',
-        notes: 'Under review by hiring team',
-        updatedBy: 'Hiring Committee',
-        updatedAt: new Date().toISOString(),
-      },
-    };
-    db.candidateReports.set(candId, report);
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No exam report for this candidate yet' } });
   }
-
   res.json({ data: report });
 });
 
-app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response) => {
-  const candId = getParam(req.params.id);
-  const { status, notes, updatedBy } = req.body;
-  const cand = db.candidates.get(candId);
-  if (!cand) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Candidate not found' } });
+const decisionSchema = z.object({
+  status: z.enum(['SHORTLISTED', 'REJECTED', 'RE_EXAM_REQUESTED', 'PENDING']),
+  notes: z.string().max(10_000).optional(),
+});
 
-  let report = db.candidateReports.get(candId);
+app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res: Response) => {
+  const { user, company } = staffOf(res);
+  const candId = getParam(req.params.id);
+  const cand = owned(res, db.candidates, candId);
+  if (!cand) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Candidate not found' } });
+  const input = decisionSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { status, notes } = input.data;
+
+  const report = db.candidateReports.get(candId);
   if (!report) {
-    const session = db.examSessions.get(`sess_${candId}`) || Array.from(db.examSessions.values())[0];
-    const asm = db.assessments.get('asm_1') || Array.from(db.assessments.values())[0];
-    const job = cand.jobId ? db.jobs.get(cand.jobId) : undefined;
-    const assignment = db.assignments.get(`asgn_${candId}`) || {
-      id: `asgn_${candId}`,
-      assessmentId: asm.id,
-      candidateId: cand.id,
-      secretCode: 'CODE-DEMO',
-      state: 'COMPLETED' as const,
-    };
-    report = {
-      candidate: cand,
-      job,
-      assessment: asm,
-      assignment,
-      session,
-      summary: {
-        finalScore: session?.totalScore ?? 85,
-        maxScore: 100,
-        percentage: session?.totalScore ?? 85,
-        passed: true,
-        timeSpentMinutes: 35,
-        integrityScore: session?.proctoringSession?.trustScore ?? 92,
-        integrityRisk: 'LOW',
-        submissionsCount: 3,
-        totalViolations: 0,
-      },
-      decision: {
-        status: status || 'SHORTLISTED',
-        notes: notes || '',
-        updatedBy: updatedBy || 'Sarah Jenkins',
-        updatedAt: new Date().toISOString(),
-      },
-    };
-    db.candidateReports.set(candId, report);
-  } else {
-    report.decision = {
-      status,
-      notes: notes !== undefined ? notes : report.decision?.notes || '',
-      updatedBy: updatedBy || 'Sarah Jenkins',
-      updatedAt: new Date().toISOString(),
-    };
+    return res.status(409).json({ error: { code: 'NO_REPORT', message: 'This candidate has not completed an exam yet' } });
   }
+  report.decision = {
+    status,
+    notes: notes ?? report.decision?.notes ?? '',
+    updatedBy: user.name,
+    updatedAt: new Date().toISOString(),
+  };
 
   // Update candidate status and dispatch automated candidate notification emails
   if (status === 'RE_EXAM_REQUESTED') {
@@ -941,7 +983,7 @@ app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response
       .join('')
       .toUpperCase()}${Math.floor(10 + Math.random() * 90)}`;
 
-    const asm = report.assessment || db.assessments.get('asm_1') || Array.from(db.assessments.values())[0];
+    const asm = report.assessment;
     const newAssignment = {
       id: `asgn_${cand.id}`,
       assessmentId: asm.id,
@@ -973,7 +1015,7 @@ app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response
 
     db.auditLogs.unshift({
       id: `aud_${Date.now()}_mail`,
-      companyId: 'comp_1',
+      companyId: company.id,
       userName: 'Email Automation Service',
       action: 'RE_EXAM_EMAIL_DISPATCHED',
       entityType: 'Candidate',
@@ -989,13 +1031,13 @@ app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response
       candidateName: cand.name,
       candidateEmail: cand.email,
       jobTitle: cand.jobTitle || 'Software Engineer',
-      companyName: 'Nexus Cloud Technologies',
+      companyName: company.name,
       notes,
     }).catch(console.error);
 
     db.auditLogs.unshift({
       id: `aud_${Date.now()}_mail`,
-      companyId: 'comp_1',
+      companyId: company.id,
       userName: 'Email Automation Service',
       action: 'REJECTION_EMAIL_DISPATCHED',
       entityType: 'Candidate',
@@ -1011,13 +1053,13 @@ app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response
       candidateName: cand.name,
       candidateEmail: cand.email,
       jobTitle: cand.jobTitle || 'Software Engineer',
-      companyName: 'Nexus Cloud Technologies',
+      companyName: company.name,
       notes,
     }).catch(console.error);
 
     db.auditLogs.unshift({
       id: `aud_${Date.now()}_mail`,
-      companyId: 'comp_1',
+      companyId: company.id,
       userName: 'Email Automation Service',
       action: 'SHORTLIST_EMAIL_DISPATCHED',
       entityType: 'Candidate',
@@ -1029,8 +1071,8 @@ app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response
 
   db.auditLogs.unshift({
     id: `aud_${Date.now()}`,
-    companyId: 'comp_1',
-    userName: updatedBy || 'Sarah Jenkins',
+    companyId: company.id,
+    userName: user.name,
     action: 'DECISION_UPDATED',
     entityType: 'Candidate',
     entityId: candId,
@@ -1041,12 +1083,15 @@ app.post('/api/v1/reports/candidates/:id/decision', (req: Request, res: Response
   res.json({ data: report.decision });
 });
 
-app.get('/api/v1/audit-logs', (_req: Request, res: Response) => {
-  res.json({ data: db.auditLogs });
+app.get('/api/v1/audit-logs', managers, (_req: Request, res: Response) => {
+  res.json({ data: db.auditLogs.filter((log) => log.companyId === staffOf(res).company.id) });
 });
 
 // Reset Demo Data endpoint
-app.post('/api/v1/reset', (_req: Request, res: Response) => {
+app.post('/api/v1/reset', managers, (_req: Request, res: Response) => {
+  if (!demoResetEnabled) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
+  }
   db.reset();
   res.json({
     data: {

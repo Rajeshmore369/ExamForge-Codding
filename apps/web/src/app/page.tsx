@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { api } from '../lib/api';
+import { api, SIGNED_OUT_EVENT, StaffSession } from '../lib/api';
 import { Navigation, AppMode, HRTab } from '../components/Navigation';
+import { LoginView } from '../components/hr/LoginView';
 import { DashboardView } from '../components/hr/DashboardView';
 import { JobsView } from '../components/hr/JobsView';
 import { CandidatesView } from '../components/hr/CandidatesView';
@@ -26,23 +27,27 @@ import {
   Severity,
 } from '@platform/shared';
 
+const EMPTY_STATS = {
+  totalCandidates: 0,
+  activeJobs: 0,
+  activeAssessments: 0,
+  completedExams: 0,
+  inProgressExams: 0,
+  invitedExams: 0,
+  averageScore: 0,
+  integrityAlertsCount: 0,
+  avgTrustScore: 0,
+};
+
 export default function Home() {
   const [mode, setMode] = useState<AppMode>('HR');
   const [hrTab, setHrTab] = useState<HRTab>('dashboard');
   const [apiOnline, setApiOnline] = useState(true);
+  // undefined while the existing session is being checked
+  const [staff, setStaff] = useState<StaffSession | null | undefined>(undefined);
 
   // HR State
-  const [stats, setStats] = useState({
-    totalCandidates: 6,
-    activeJobs: 3,
-    activeAssessments: 2,
-    completedExams: 2,
-    inProgressExams: 1,
-    invitedExams: 2,
-    averageScore: 82,
-    integrityAlertsCount: 1,
-    avgTrustScore: 92,
-  });
+  const [stats, setStats] = useState(EMPTY_STATS);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
@@ -52,10 +57,13 @@ export default function Home() {
 
   // Exam State
   const [examStep, setExamStep] = useState<'AUTH' | 'PRECHECK' | 'IDE' | 'SUBMITTED'>('AUTH');
-  const [examCode, setExamCode] = useState('CODE-AC88');
+  const [examCode, setExamCode] = useState('');
   const [activeSession, setActiveSession] = useState<ExamSession | null>(null);
   const [activeAssessment, setActiveAssessment] = useState<Assessment | null>(null);
   const [activeCandidate, setActiveCandidate] = useState<Candidate | null>(null);
+
+  const signedIn = Boolean(staff);
+  const canManage = staff?.user.role === 'COMPANY_ADMIN' || staff?.user.role === 'HR_MANAGER';
 
   // Load all initial HR data
   const loadData = useCallback(async () => {
@@ -65,7 +73,7 @@ export default function Home() {
         api.getJobs().catch(() => []),
         api.getCandidates().catch(() => []),
         api.getAssessments().catch(() => []),
-        api.getAuditLogs().catch(() => []),
+        canManage ? api.getAuditLogs().catch(() => []) : [],
       ]);
 
       if (statsData) setStats(statsData);
@@ -77,13 +85,32 @@ export default function Home() {
     } catch {
       setApiOnline(false);
     }
+  }, [canManage]);
+
+  const clearStaffData = useCallback(() => {
+    setStaff(null);
+    setStats(EMPTY_STATS);
+    setJobs([]);
+    setCandidates([]);
+    setAssessments([]);
+    setAuditLogs([]);
+    setSelectedReportId(null);
+    setCurrentReport(null);
+    setHrTab('dashboard');
   }, []);
 
   useEffect(() => {
+    api.getMe().then(setStaff, () => setStaff(null));
+    window.addEventListener(SIGNED_OUT_EVENT, clearStaffData);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, clearStaffData);
+  }, [clearStaffData]);
+
+  useEffect(() => {
+    if (!signedIn) return;
     loadData();
     const interval = setInterval(loadData, 6000);
     return () => clearInterval(interval);
-  }, [loadData]);
+  }, [loadData, signedIn]);
 
   // Handle Candidate Report Selection
   const handleSelectCandidateReport = async (candidateId: string) => {
@@ -185,7 +212,7 @@ export default function Home() {
     setActiveSession(res.session);
     setCurrentReport(res.report);
     setExamStep('SUBMITTED');
-    loadData();
+    if (signedIn) loadData();
   };
 
   const handleEmitProctoringEvent = async (data: {
@@ -208,7 +235,7 @@ export default function Home() {
     setActiveAssessment(null);
     setActiveCandidate(null);
     setExamStep('AUTH');
-    setExamCode('CODE-AC88');
+    setExamCode('');
     await loadData();
   };
 
@@ -228,14 +255,21 @@ export default function Home() {
             setSelectedReportId(null);
           }
         }}
-        onLaunchExamCode={handleLaunchExamCode}
-        onResetData={handleResetData}
+        onResetData={staff?.demoResetEnabled && canManage ? handleResetData : undefined}
+        staffName={staff?.user.name}
+        canManage={canManage}
+        onSignOut={async () => {
+          await api.logout();
+          clearStaffData();
+        }}
         apiOnline={apiOnline}
       />
 
       {/* Main App Body */}
       <main style={{ flex: 1, padding: mode === 'HR' ? '28px 24px 60px' : 0 }}>
-        {mode === 'HR' ? (
+        {mode === 'HR' && !staff ? (
+          staff === null && <LoginView onSignedIn={setStaff} />
+        ) : mode === 'HR' ? (
           <div style={{ maxWidth: 1440, margin: '0 auto' }}>
             {hrTab === 'dashboard' && (
               <DashboardView
@@ -390,10 +424,14 @@ export default function Home() {
               <ExamSubmittedView
                 session={activeSession}
                 report={currentReport ?? undefined}
-                onViewReportAsHr={(candId) => {
-                  setMode('HR');
-                  handleSelectCandidateReport(candId);
-                }}
+                onViewReportAsHr={
+                  signedIn
+                    ? (candId) => {
+                        setMode('HR');
+                        handleSelectCandidateReport(candId);
+                      }
+                    : undefined
+                }
                 onReturnToPortal={() => setExamStep('AUTH')}
               />
             )}
