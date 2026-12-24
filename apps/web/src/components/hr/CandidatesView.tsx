@@ -442,6 +442,9 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         <div style={{ fontWeight: 700, color: 'var(--text-success)', fontSize: 15 }}>
                           {assignment?.totalScore ?? 0} points
                         </div>
+                        {Boolean(assignment?.toMark) && (
+                          <div style={{ color: 'var(--text-warning)', fontSize: 14 }}>{assignment!.toMark} written to mark</div>
+                        )}
                       </div>
                     ) : isInProgress ? (
                       <div style={{ color: 'var(--text-info)', fontSize: 14, display: 'flex', alignItems: 'center', gap: 4 }}>

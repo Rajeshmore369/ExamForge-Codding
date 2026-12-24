@@ -1,10 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Submission } from '@platform/shared';
-import { api, ApiError } from '../../lib/api';
-
-const SAVE_EVERY_MS = 2000;
+import { api } from '../../lib/api';
+import { useSaveQueue } from './useSaveQueue';
 
 interface Answer {
   optionIds: string[];
@@ -25,42 +24,13 @@ export function useChoices(sessionId: string, submissions: Record<string, Submis
       ),
     ),
   );
-  const [unsaved, setUnsaved] = useState(false);
-  const waiting = useRef(new Map<string, Answer>());
-  const saving = useRef<Promise<void>>(Promise.resolve());
-
-  // One request at a time, so that an earlier choice can never arrive after a later one.
-  const save = useCallback(() => {
-    saving.current = saving.current.then(async () => {
-      for (const [questionId, answer] of [...waiting.current]) {
-        try {
-          await api.saveChoice({ sessionId, questionId, ...answer });
-        } catch (err) {
-          if (!(err instanceof ApiError) || err.status >= 500 || err.status === 429) return; // Tried again later
-        }
-        if (waiting.current.get(questionId) === answer) waiting.current.delete(questionId);
-      }
-      setUnsaved(waiting.current.size > 0);
-    });
-    return saving.current;
-  }, [sessionId]);
-
-  useEffect(() => {
-    const timer = setInterval(() => waiting.current.size && save(), SAVE_EVERY_MS);
-    const saveNow = () => void (document.hidden && waiting.current.size && save());
-    document.addEventListener('visibilitychange', saveNow);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', saveNow);
-    };
-  }, [save]);
+  const { add, save, unsaved } = useSaveQueue<Answer>((questionId, answer) => api.saveChoice({ sessionId, questionId, ...answer }));
 
   const answerOf = (questionId: string) => answers[questionId] ?? NO_ANSWER;
   const change = (questionId: string, part: Partial<Answer>) => {
     const answer = { ...answerOf(questionId), ...part };
     setAnswers((prev) => ({ ...prev, [questionId]: answer }));
-    waiting.current.set(questionId, answer);
-    setUnsaved(true);
+    add(questionId, answer);
   };
 
   return {

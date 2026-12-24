@@ -130,7 +130,7 @@ Trial with 2 or 3 people:
 
 - [ ] The invitation email arrives, and its link opens the live site
 - [ ] Camera and microphone work, and a picture appears in the report
-- [ ] Multiple choice is scored correctly
+- [ ] Multiple choice is scored correctly, and a written answer can be given marks in the report
 - [ ] **Run Code** passes a right answer and fails a wrong one, in each language you use
 - [ ] Candidates know how long **Run Code** takes: Java, C and C++ are compiled first, which adds 2 to 3 seconds
 - [ ] A solution near the time limit still passes. Programs that use a lot of memory run up to 4 times slower in gVisor

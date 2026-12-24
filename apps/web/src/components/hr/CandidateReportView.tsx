@@ -23,8 +23,10 @@ import {
   Eye,
 } from 'lucide-react';
 import { inWords } from '../../lib/words';
-import { CandidateReport, CODE_LANGUAGES, CodeLanguage, MonitoringGapReason, ProctoringEvent, isMcq, ProctoringEventType } from '@platform/shared';
+import { CandidateReport, CODE_LANGUAGES, CodeLanguage, MonitoringGapReason, ProctoringEvent, isMcq, isWritten, ProctoringEventType, Submission } from '@platform/shared';
 import { McqAnswerReview } from './McqAnswerReview';
+import { TYPE_LABELS } from './studioForm';
+import { WrittenAnswerReview } from './WrittenAnswerReview';
 
 const GAP_LABELS: Record<MonitoringGapReason, string> = {
   NO_SIGNAL: 'no signal from the browser',
@@ -38,6 +40,7 @@ interface CandidateReportViewProps {
   report: CandidateReport;
   onBack: () => void;
   onUpdateDecision: (candidateId: string, decision: { status?: string; notes?: string }) => Promise<void>;
+  onMark: (candidateId: string, questionId: string, score: number) => Promise<CandidateReport>;
 }
 
 const EVENT_LABELS: Partial<Record<ProctoringEventType, string>> = {
@@ -52,10 +55,13 @@ const EVENT_LABELS: Partial<Record<ProctoringEventType, string>> = {
   DEVTOOLS_ATTEMPT: 'Developer tools',
 };
 
+const needsMarks = (submission: Submission | undefined) => submission?.writtenAnswer !== undefined && !submission.markedBy;
+
 export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
   report,
   onBack,
   onUpdateDecision,
+  onMark,
 }) => {
   const [selectedQuestionId, setSelectedQuestionId] = useState(
     report.assessment.questions[0]?.id || '',
@@ -95,6 +101,14 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
     } finally {
       setSavingDecision(false);
     }
+  };
+
+  const handleMark = async (questionId: string, score: number) => {
+    const { decision } = await onMark(report.candidate.id, questionId, score);
+    setDecisionStatus(decision?.status ?? 'PENDING');
+    // Notes that are being typed stay.
+    if (decisionNotes === (report.decision?.notes ?? '')) setDecisionNotes(decision?.notes ?? '');
+    showToast('Marks saved');
   };
 
   const handleSaveNotes = async () => {
@@ -287,13 +301,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               style={{
                 fontSize: 20,
                 fontWeight: 700,
-                color: report.summary.passed ? 'var(--accent-success)' : 'var(--accent-danger)',
+                color: report.summary.toMark ? 'var(--text-warning)' : report.summary.passed ? 'var(--accent-success)' : 'var(--accent-danger)',
               }}
             >
               {report.summary.finalScore} / {report.summary.maxScore}
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              {report.summary.passed ? 'Passed' : 'Did not pass'}
+              {report.summary.toMark ? `So far, ${report.summary.toMark} to mark` : report.summary.passed ? 'Passed' : 'Did not pass'}
             </div>
           </div>
 
@@ -715,10 +729,10 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
                     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent-primary)' }}>
-                      Q{idx + 1}, {isMcq(q) ? 'MCQ' : 'coding'}, {q.difficulty.toLowerCase()}
+                      Q{idx + 1}, {TYPE_LABELS[q.type ?? 'CODING']}, {q.difficulty.toLowerCase()}
                     </span>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: sub ? 'var(--accent-success)' : 'var(--text-muted)' }}>
-                      {sub ? `${sub.score}/${q.marks} marks` : 'No answer'}
+                    <span style={{ fontSize: 13, fontWeight: 700, color: needsMarks(sub) ? 'var(--text-warning)' : sub ? 'var(--accent-success)' : 'var(--text-muted)' }}>
+                      {needsMarks(sub) ? `To mark, of ${q.marks}` : sub ? `${sub.score}/${q.marks} marks` : 'No answer'}
                     </span>
                   </div>
                   <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{q.title}</div>
@@ -736,8 +750,10 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
                 </h3>
                 <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                   {currentSubmission?.language && <>Language: <strong>{CODE_LANGUAGES[currentSubmission.language as CodeLanguage] ?? currentSubmission.language}</strong> • </>}Status:{' '}
-                  <strong style={{ color: currentSubmission?.status === 'ACCEPTED' ? 'var(--text-success)' : 'var(--text-danger)' }}>
-                    {inWords(currentSubmission?.status || 'NOT_SUBMITTED')}
+                  <strong style={{ color: needsMarks(currentSubmission) ? 'var(--text-warning)' : currentSubmission?.status === 'ACCEPTED' || currentSubmission?.markedBy ? 'var(--text-success)' : 'var(--text-danger)' }}>
+                    {currentSubmission?.writtenAnswer !== undefined
+                      ? currentSubmission.markedBy ? 'Marked' : 'Needs marks'
+                      : inWords(currentSubmission?.status || 'NOT_SUBMITTED')}
                   </strong>
                 </span>
               </div>
@@ -753,6 +769,13 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             )}
             {currentQuestion && isMcq(currentQuestion) ? (
               <McqAnswerReview question={currentQuestion} submission={currentSubmission} />
+            ) : currentQuestion && isWritten(currentQuestion) ? (
+              <WrittenAnswerReview
+                key={currentQuestion.id}
+                question={currentQuestion}
+                submission={currentSubmission}
+                onMark={(score) => handleMark(currentQuestion.id, score)}
+              />
             ) : currentSubmission ? (
               <div>
                 <pre

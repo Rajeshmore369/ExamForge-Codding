@@ -23,6 +23,7 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
 
   const { strikes, endedByStrikes: isAutoTerminated } = session.proctoringSession;
   const grading = session.state === 'EVALUATING';
+  const toMark = Object.values(session.submissions).some((s) => s.writtenAnswer !== undefined);
   const { trustScore } = session.proctoringSession;
 
   return (
@@ -107,9 +108,9 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Score</div>
             <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--text-success)', marginTop: 2 }}>
-              {grading ? 'Pending' : `${session.totalScore ?? 0} / ${session.maxScore ?? 100}`}
+              {grading || toMark ? 'Pending' : `${session.totalScore ?? 0} / ${session.maxScore ?? 100}`}
             </div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{grading ? 'Your answers are still being graded' : 'Multiple choice and coding'}</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{grading ? 'Your answers are still being graded' : toMark ? 'The hiring team marks your written answers' : 'Multiple choice and coding'}</div>
           </div>
 
           <div>

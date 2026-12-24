@@ -129,6 +129,7 @@ export const emails = {
     assessmentTitle: string;
     score: number;
     maxScore: number;
+    toMark: number;
     trustScore: number;
     violationsCount: number;
   }): Content => ({
@@ -139,7 +140,7 @@ export const emails = {
       data.companyName,
       paragraph(html`${data.candidateName} has finished <strong>${data.assessmentTitle}</strong>.`),
       paragraph(
-        html`Score: <strong>${data.score} of ${data.maxScore}</strong><br>Trust score: <strong>${data.trustScore}%</strong><br>Proctoring events: <strong>${data.violationsCount}</strong>`,
+        html`${data.toMark ? `Score before ${data.toMark} written answers are marked` : 'Score'}: <strong>${data.score} of ${data.maxScore}</strong><br>Trust score: <strong>${data.trustScore}%</strong><br>Proctoring events: <strong>${data.violationsCount}</strong>`,
       ),
       paragraph(html`Camera pictures are deleted 1 day after they are taken, so review them soon.`),
       button('Open the report'),

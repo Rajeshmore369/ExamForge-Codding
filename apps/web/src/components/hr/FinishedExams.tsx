@@ -27,7 +27,7 @@ export const FinishedExams: React.FC<{ candidates: Candidate[]; onOpen: (candida
               </span>
               <span className="row-num">
                 <strong>{c.assignment?.totalScore ?? 'Pending'}</strong>
-                <span>Score</span>
+                <span>{c.assignment?.toMark ? `Score, ${c.assignment.toMark} to mark` : 'Score'}</span>
               </span>
               <span className="row-num row-trust">
                 <strong>

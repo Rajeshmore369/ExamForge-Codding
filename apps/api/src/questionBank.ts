@@ -426,5 +426,6 @@ export const QUESTION_BANK: QuestionBank = {
 
 const byId = new Map(QUESTION_BANK.questions.map((question) => [question.id, question]));
 
-/** The questions with these ids, in this order. Unknown and repeated ids are left out. */
-export const fromBank = (ids: string[]): BankQuestion[] => [...new Set(ids)].flatMap((id) => byId.get(id) ?? []);
+/** The ready-made questions with these ids, in this order. Unknown and repeated ids are left out. */
+export const fromBank = (ids: string[], findOwn: (id: string) => BankQuestion | undefined = () => undefined): BankQuestion[] =>
+  [...new Set(ids)].flatMap((id) => byId.get(id) ?? findOwn(id) ?? []);

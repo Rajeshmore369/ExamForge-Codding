@@ -34,6 +34,8 @@ import {
   isRunning,
   saveChoice,
   saveSubmission,
+  saveWrittenAnswer,
+  markWrittenAnswer,
   scoreAnswer,
   sessionFor,
   startExpiryCheck,
@@ -47,7 +49,7 @@ import {
   recordHeartbeat,
   startPictureDeletion,
 } from './proctoring';
-import { buildQuestion, newQuestionSchema } from './questions';
+import { buildQuestion, newQuestionSchema, shortTitle } from './questions';
 import { fromBank, QUESTION_BANK } from './questionBank';
 import { hashPassword, verifyPassword } from './password';
 import {
@@ -59,6 +61,9 @@ import {
   Question,
   CandidateStatus,
   isMcq,
+  isWritten,
+  typeOfQuestion,
+  MAX_WRITTEN_ANSWER,
   MAX_ANSWER_EXPLANATION,
   MAX_STRIKES,
   PROCTORING_CONSENT,
@@ -502,13 +507,76 @@ app.get('/api/v1/assessments/:id', (req: Request, res: Response) => {
 
 // Holds correct answers, so it is for staff only and is not part of the web app's code.
 app.get('/api/v1/question-bank', (_req: Request, res: Response) => {
-  res.json({ data: QUESTION_BANK });
+  res.json({ data: { ...QUESTION_BANK, questions: [...ownedList(res, db.bankQuestions), ...QUESTION_BANK.questions] } });
 });
 
-const bankIdsSchema = z
-  .array(z.string())
-  .max(100)
-  .refine((ids) => fromBank(ids).length === ids.length, 'A question is not in the question bank');
+const questionImportSchema = z.object({
+  topic: z.string('Give the questions a topic').trim().min(1, 'Give the questions a topic').max(100, 'The topic is too long'),
+  questions: z
+    .array(newQuestionSchema, 'The file has no list of questions')
+    .min(1, 'The file has no questions')
+    .max(100, 'Import at most 100 questions at a time'),
+});
+
+// Adds all questions or none. A question that is already there, with the same topic and text, is skipped.
+app.post('/api/v1/question-bank/import', managers, (req: Request, res: Response) => {
+  const input = questionImportSchema.safeParse(req.body);
+  if (!input.success) {
+    const message = input.error.issues
+      .slice(0, 5)
+      .map(({ path, message }) => (typeof path[1] === 'number' ? `Question ${path[1] + 1}: ${message}` : message))
+      .join('. ');
+    return res.status(400).json({ error: { code: 'INVALID_INPUT', message } });
+  }
+  const { topic, questions } = input.data;
+  const { user, company } = staffOf(res);
+  const known = new Set(ownedList(res, db.bankQuestions).filter((q) => q.topic === topic).map((q) => q.description));
+  const added = questions.flatMap((question) => {
+    if (known.has(question.description)) return [];
+    known.add(question.description);
+    const title = question.title || shortTitle(question.description);
+    return { ...question, title, topic, id: `bank_${randomUUID()}`, companyId: company.id };
+  });
+  for (const question of added) db.bankQuestions.set(question.id, question);
+  db.addAuditLog({
+    companyId: company.id,
+    userName: user.name,
+    action: 'IMPORTED_QUESTIONS',
+    entityType: 'QuestionBank',
+    details: `Imported ${added.length} questions into the question bank: ${topic}`,
+    createdAt: new Date().toISOString(),
+  });
+  res.status(201).json({ data: { added, skipped: questions.length - added.length } });
+});
+
+// Tests keep their own copy of a question, so they do not change.
+app.post('/api/v1/question-bank/delete', managers, (req: Request, res: Response) => {
+  const input = z.object({ ids: z.array(z.string()).min(1).max(1000) }).safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const found = input.data.ids.filter((id) => owned(res, db.bankQuestions, id));
+  if (found.length !== input.data.ids.length) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Only questions that your team imported can be deleted' } });
+  }
+  for (const id of found) db.bankQuestions.delete(id);
+  db.addAuditLog({
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
+    action: 'DELETED_BANK_QUESTIONS',
+    entityType: 'QuestionBank',
+    details: `Deleted ${found.length} questions from the question bank`,
+    createdAt: new Date().toISOString(),
+  });
+  res.json({ data: { deleted: found.length } });
+});
+
+const bankIdsSchema = z.array(z.string()).max(100);
+/** Ready-made questions and those of this company. Undefined if one is in neither. */
+function chooseFromBank(res: Response, ids: string[]) {
+  const chosen = fromBank(ids, (id) => owned(res, db.bankQuestions, id));
+  return chosen.length === ids.length ? chosen : undefined;
+}
+const notInBank = (res: Response) =>
+  res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'A question is not in the question bank' } });
 
 const assessmentQuestionsSchema = z.object({
   questions: z.array(newQuestionSchema).max(100).optional(),
@@ -521,7 +589,9 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
   const input = assessmentQuestionsSchema.safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
   const { questions, questionBankIds } = input.data;
-  const chosen = questions || questionBankIds ? [...(questions ?? []), ...fromBank(questionBankIds ?? [])] : undefined;
+  const banked = chooseFromBank(res, questionBankIds ?? []);
+  if (!banked) return notInBank(res);
+  const chosen = questions || questionBankIds ? [...(questions ?? []), ...banked] : undefined;
   const duration = Number(durationMinutes ?? 60);
   if (!(duration > 0 && duration <= 1440)) {
     return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Duration must be between 1 minute and 24 hours' } });
@@ -623,7 +693,9 @@ app.post('/api/v1/assessments/:id/questions/from-bank', (req: Request, res: Resp
   const input = z.object({ ids: bankIdsSchema.min(1, 'Choose at least one question') }).safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
 
-  const added = fromBank(input.data.ids).map((q, i) => buildQuestion(q, asm.questions.length + i + 1));
+  const chosen = chooseFromBank(res, input.data.ids);
+  if (!chosen) return notInBank(res);
+  const added = chosen.map((q, i) => buildQuestion(q, asm.questions.length + i + 1));
   asm.questions.push(...added);
   db.assessments.save(asm.id);
 
@@ -910,11 +982,27 @@ app.post('/api/v1/exam/:sessionId/choice', requireExamSession, requireRunningExa
   res.json({ data: { savedAt: new Date().toISOString() } });
 });
 
+// Written answers are saved as they are typed. Staff mark them after the exam.
+const writtenAnswerSchema = z.object({
+  questionId: z.string(),
+  text: z.string().max(MAX_WRITTEN_ANSWER, 'The answer is too long'),
+});
+
+app.post('/api/v1/exam/:sessionId/written-answer', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
+  const input = writtenAnswerSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const question = examQuestion(res, input.data.questionId);
+  if (!question) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
+  if (!isWritten(question)) return wrongQuestionType(res);
+  saveWrittenAnswer(examSessionOf(res), question, input.data.text);
+  res.json({ data: { savedAt: new Date().toISOString() } });
+});
+
 // Step 4: Run Code (Against public & sample test cases)
 app.post('/api/v1/exam/:sessionId/run-code', requireExamSession, requireRunningExam, requireRunnableCode, async (req: Request, res: Response) => {
   const { questionId, language, sourceCode, customInput } = req.body;
   const question = examQuestion(res, questionId);
-  if (question && isMcq(question)) return wrongQuestionType(res);
+  if (question && typeOfQuestion(question) !== 'CODING') return wrongQuestionType(res);
 
   let testCases = question ? question.testCases.filter((tc) => !tc.hidden) : [];
   if (customInput) {
@@ -947,7 +1035,7 @@ app.post('/api/v1/exam/:sessionId/submissions', requireExamSession, requireRunni
   if (!question) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   }
-  if (isMcq(question)) return wrongQuestionType(res);
+  if (typeOfQuestion(question) !== 'CODING') return wrongQuestionType(res);
 
   // Scored inside the exclusive run, so finishing the exam waits for the score to be saved.
   const outcome = await evaluateExclusively(session, async () => {
@@ -986,7 +1074,7 @@ app.post('/api/v1/exam/:sessionId/draft', requireExamSession, requireRunningExam
   if (!question) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   }
-  if (isMcq(question)) return wrongQuestionType(res);
+  if (typeOfQuestion(question) !== 'CODING') return wrongQuestionType(res);
   const savedAt = new Date().toISOString();
   session.drafts = { ...session.drafts, [questionId]: { language, sourceCode, savedAt } };
   db.examSessions.save(session.id);
@@ -1044,6 +1132,46 @@ app.get('/api/v1/reports/candidates/:id', async (req: Request, res: Response) =>
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No exam report for this candidate yet' } });
   }
   res.json({ data: { ...report, session: await db.withEvidence(report.session) } });
+});
+
+// Marks for one written answer. They can be changed later.
+app.post('/api/v1/reports/candidates/:id/marks', managers, (req: Request, res: Response) => {
+  const candidate = owned(res, db.candidates, req.params.id);
+  const report = candidate && db.candidateReports.get(candidate.id);
+  const question = report?.assessment.questions.find((q) => q.id === req.body?.questionId);
+  const submission = question && report?.session.submissions[question.id];
+  if (!report || !question || submission?.writtenAnswer === undefined) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no written answer to mark here' } });
+  }
+  const input = z
+    .object({
+      score: z
+        .number('Enter the marks as a number')
+        .min(0, 'Marks cannot be below 0')
+        .max(question.marks, `This question has at most ${question.marks} marks`)
+        .multipleOf(0.5, 'Use whole or half marks'),
+    })
+    .safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+
+  const { user, company } = staffOf(res);
+  markWrittenAnswer(report, submission, question, input.data.score, user.name);
+  db.addAuditLog({
+    companyId: company.id,
+    userName: user.name,
+    action: 'MARKED_ANSWER',
+    entityType: 'Candidate',
+    entityId: candidate.id,
+    details: `Gave ${candidate.name} ${input.data.score} of ${question.marks} marks for "${question.title}"`,
+    createdAt: new Date().toISOString(),
+  });
+  res.json({
+    data: {
+      submission: report.session.submissions[question.id],
+      summary: report.summary,
+      decision: report.decision,
+    },
+  });
 });
 
 const decisionSchema = z.object({

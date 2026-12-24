@@ -21,7 +21,9 @@ PATCH /api/v1/candidates/:id
 GET/POST /api/v1/assessments
 GET/PATCH/DELETE /api/v1/assessments/:id
 GET /api/v1/question-bank — ready-made questions and tests, for staff only because it holds correct answers
-POST /api/v1/assessments/:id/questions — `type` is `MCQ` or `CODING`
+POST /api/v1/question-bank/import — `topic` and up to 100 `questions` for your company's own bank; skips those already there
+POST /api/v1/question-bank/delete — `ids` of questions that your company imported
+POST /api/v1/assessments/:id/questions — `type` is `MCQ`, `CODING` or `WRITTEN`
 POST /api/v1/assessments/:id/questions/from-bank — `ids` from the question bank
 DELETE /api/v1/assessments/:id/questions/:questionId
 POST /api/v1/assessments/:id/assign
@@ -33,6 +35,7 @@ POST /api/v1/exam/precheck
 POST /api/v1/exam/start
 POST /api/v1/exam/:sessionId/draft — saves code as it is typed; graded when the exam ends
 POST /api/v1/exam/:sessionId/choice — saves the chosen options of a multiple choice question, and optionally the candidate's `explanation` of the choice (up to 2,000 characters); never says whether they are right
+POST /api/v1/exam/:sessionId/written-answer — saves the `text` of a written answer (up to 20,000 characters); staff mark it after the exam
 POST /api/v1/exam/:sessionId/submissions — `language` is javascript, typescript, python, java, c or cpp
 POST /api/v1/exam/:sessionId/submit
 
@@ -49,4 +52,5 @@ Candidates can use a phone, unless `phonesAllowed` is false on the test (`PATCH 
 
 ## Reports
 GET /api/v1/reports/candidates/:id
+POST /api/v1/reports/candidates/:id/marks — `questionId` and `score` for one written answer, in whole or half marks
 GET /api/v1/reports/assessments/:id

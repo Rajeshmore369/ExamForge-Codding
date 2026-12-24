@@ -61,6 +61,23 @@ A test can mix multiple choice (MCQ) and coding questions. Staff write them in A
 question bank, or start from a ready-made test. The bank is in `apps/api/src/questionBank.ts`. Keep it out of `apps/web`:
 candidates can read everything that the web app contains.
 
+There are also written questions. Candidates type an answer, and staff give it marks in the report, next to the model
+answer. Until every written answer has marks, the report says that the score is not final.
+
+Your own papers go into the bank with **Import questions** in the question bank window. They are kept in the database
+for your company only, so **never commit them here**: this repository is public. The file is JSON, with up to 100 questions
+in the same form as `POST /api/v1/assessments/:id/questions`:
+
+```json
+{
+  "topic": "Sample paper",
+  "questions": [
+    { "type": "MCQ", "description": "2 + 2?", "marks": 1, "options": [{ "text": "3", "correct": false }, { "text": "4", "correct": true }] },
+    { "type": "WRITTEN", "description": "Why is the sky blue?", "marks": 3, "explanation": "Model answer for your team" }
+  ]
+}
+```
+
 ## Email
 
 Emails go through [Resend](https://resend.com). Set `RESEND_API_KEY`, `EMAIL_FROM` (on a domain verified in Resend) and

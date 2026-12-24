@@ -52,10 +52,19 @@ const mcqSchema = z.object({
   explanation: z.string().trim().max(5000).optional(),
 });
 
+const writtenSchema = z.object({
+  type: z.literal('WRITTEN'),
+  title: z.string().trim().max(200).optional(),
+  description: z.string().trim().min(1, 'Question text is required').max(20_000),
+  difficulty,
+  marks: marks(5),
+  explanation: z.string().trim().max(20_000).optional(),
+});
+
 /** A question without a type is a coding question, as it was before multiple choice existed. */
 export const newQuestionSchema = z.preprocess(
   (value) => (value && typeof value === 'object' && !('type' in value) ? { ...value, type: 'CODING' } : value),
-  z.discriminatedUnion('type', [codingSchema, mcqSchema], 'Question type must be CODING or MCQ'),
+  z.discriminatedUnion('type', [codingSchema, mcqSchema, writtenSchema], 'Question type must be CODING, MCQ or WRITTEN'),
 );
 
 // Java, C and C++ are left out: src/starters.ts makes their starter code from the test cases.
@@ -65,7 +74,7 @@ const BLANK_STARTER = {
   python: `def solution(input):\n    # Your code here\n    pass`,
 };
 
-function shortTitle(text: string): string {
+export function shortTitle(text: string): string {
   const line = text.split('\n')[0].trim();
   return line.length > 80 ? `${line.slice(0, 77).trimEnd()}...` : line;
 }
@@ -93,6 +102,9 @@ export function buildQuestion(input: NewQuestion, order: number): Question {
       explanation: input.explanation || undefined,
       testCases: [],
     };
+  }
+  if (input.type === 'WRITTEN') {
+    return { ...common, type: 'WRITTEN', marks: input.marks ?? 5, explanation: input.explanation || undefined, testCases: [] };
   }
   return {
     ...common,

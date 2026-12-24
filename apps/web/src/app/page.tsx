@@ -349,6 +349,18 @@ export default function Home() {
                       await api.updateDecision(candId, decision);
                       loadData();
                     }}
+                    onMark={async (candId, questionId, score) => {
+                      const { submission, summary, decision } = await api.markAnswer(candId, questionId, score);
+                      const report = {
+                        ...currentReport,
+                        summary,
+                        decision,
+                        session: { ...currentReport.session, submissions: { ...currentReport.session.submissions, [questionId]: submission } },
+                      };
+                      setCurrentReport(report);
+                      loadData();
+                      return report;
+                    }}
                   />
                 ) : (
                   <div className="page">

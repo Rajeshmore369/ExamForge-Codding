@@ -20,17 +20,24 @@ import {
   CodeExecutionResponse,
   CODE_LANGUAGES,
   isMcq,
+  isWritten,
   MAX_STRIKES,
+  Submission,
 } from '@platform/shared';
 import { isTouchDevice } from '../../lib/device';
 import { QuestionText } from '../QuestionText';
 import { McqAnswerPanel } from './McqAnswerPanel';
+import { WrittenAnswerPanel } from './WrittenAnswerPanel';
 import { useChoices } from './useChoices';
+import { useWrittenAnswers } from './useWrittenAnswers';
 import { ExamLanguage, useDrafts } from './useDrafts';
 import { CodeKeys } from './CodeKeys';
 import { useProctoring } from './useProctoring';
 
 const LANGUAGES = Object.entries(CODE_LANGUAGES) as [ExamLanguage, string][];
+
+const TYPE_NAMES = { MCQ: 'Multiple choice', WRITTEN: 'Written answer', CODING: 'Coding' };
+const isCode = (submission: Submission) => !submission.selectedOptionIds && submission.writtenAnswer === undefined;
 
 const STRAIGHT: Record<string, string> = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2014': '--' };
 /** Phone keyboards turn quotes and double hyphens into typographic ones, which break code. */
@@ -73,9 +80,9 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const [runResult, setRunResult] = useState<CodeExecutionResponse | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [questionScores, setQuestionScores] = useState<Record<string, number>>(() =>
-    // The server gives no score for multiple choice.
+    // The server gives no score for multiple choice and written answers.
     Object.fromEntries(
-      Object.values(session.submissions).filter((s) => !s.selectedOptionIds).map((s) => [s.questionId, s.score]),
+      Object.values(session.submissions).filter(isCode).map((s) => [s.questionId, s.score]),
     ),
   );
 
@@ -96,10 +103,11 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
 
   // Code comes back after a reload: the last saved draft, or else the last submitted answer.
   const [submittedCode] = useState(() =>
-    Object.fromEntries(Object.entries(session.submissions).filter(([, s]) => !s.selectedOptionIds)),
+    Object.fromEntries(Object.entries(session.submissions).filter(([, s]) => isCode(s))),
   );
   const drafts = useDrafts(session.id, assessment.questions, { ...submittedCode, ...session.drafts });
   const choices = useChoices(session.id, session.submissions);
+  const written = useWrittenAnswers(session.id, session.submissions);
   const language = drafts.languageOf(currentQuestion.id);
   const currentCode = drafts.codeOf(currentQuestion);
 
@@ -108,13 +116,19 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
   const finishStarted = useRef(false);
   const { save: saveCode } = drafts;
   const { save: saveChoices } = choices;
+  const { save: saveWritten } = written;
   const saveAnswers = useCallback(async () => {
-    await Promise.all([saveCode(), saveChoices()]);
-  }, [saveCode, saveChoices]);
+    await Promise.all([saveCode(), saveChoices(), saveWritten()]);
+  }, [saveCode, saveChoices, saveWritten]);
 
   const isAnswered = (q: Assessment['questions'][number]) =>
-    isMcq(q) ? choices.chosenOf(q.id).length > 0 : questionScores[q.id] !== undefined;
-  const unansweredMcqs = assessment.questions.filter((q) => isMcq(q) && !isAnswered(q)).length;
+    isMcq(q)
+      ? choices.chosenOf(q.id).length > 0
+      : isWritten(q)
+        ? written.textOf(q.id).trim() !== ''
+        : questionScores[q.id] !== undefined;
+  // Code that was not submitted is graded anyway, so it is left out.
+  const unanswered = assessment.questions.filter((q) => (isMcq(q) || isWritten(q)) && !isAnswered(q)).length;
 
   const goToQuestion = (index: number) => {
     setCurrentQIndex(index);
@@ -289,7 +303,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
                   key={q.id}
                   onClick={() => goToQuestion(idx)}
                   aria-current={isActive}
-                  title={`${isMcq(q) ? 'Multiple choice' : 'Coding'}, ${hasScore ? 'answered' : 'not answered yet'}`}
+                  title={`${TYPE_NAMES[q.type ?? 'CODING']}, ${hasScore ? 'answered' : 'not answered yet'}`}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -503,8 +517,7 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               </span>
             </div>
             <h2 style={{ fontSize: 19, fontWeight: 700, color: 'var(--text-primary)' }}>
-              {/* The title of a multiple choice question is for staff and can give the answer away. */}
-              {isMcq(currentQuestion) ? `Question ${currentQIndex + 1}` : currentQuestion.title}
+              {currentQuestion.title}
             </h2>
           </div>
 
@@ -637,6 +650,15 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               onChoose={(optionIds) => choices.choose(currentQuestion.id, optionIds)}
               onExplain={(text) => choices.explain(currentQuestion.id, text)}
               explanationRef={editorRef}
+              acceptsChange={proctoring.acceptsChange}
+            />
+          ) : isWritten(currentQuestion) ? (
+            <WrittenAnswerPanel
+              questionId={currentQuestion.id}
+              text={written.textOf(currentQuestion.id)}
+              unsaved={written.unsaved}
+              onWrite={(text) => written.write(currentQuestion.id, text)}
+              answerRef={editorRef}
               acceptsChange={proctoring.acceptsChange}
             />
           ) : (
@@ -1180,9 +1202,9 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
               Finish and submit your exam?
             </h3>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 20 }}>
-              {unansweredMcqs > 0 && (
+              {unanswered > 0 && (
                 <strong style={{ color: 'var(--text-warning)' }}>
-                  {unansweredMcqs} multiple choice {unansweredMcqs === 1 ? 'question has' : 'questions have'} no answer yet.{' '}
+                  {unanswered} {unanswered === 1 ? 'question has' : 'questions have'} no answer yet.{' '}
                 </strong>
               )}
               You cannot come back after this. Code you have not submitted yet will be graded as it is now. Your camera and microphone will be turned off.

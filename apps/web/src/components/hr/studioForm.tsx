@@ -2,6 +2,17 @@
 
 import React from 'react';
 import { X } from 'lucide-react';
+import { Question, typeOfQuestion } from '@platform/shared';
+
+export const TYPE_LABELS = { MCQ: 'MCQ', CODING: 'Coding', WRITTEN: 'Written' };
+
+/** For example "3 MCQ, 1 coding, 16 written". Kinds that are missing are left out. */
+export const countTypes = (questions: Pick<Question, 'type'>[]) =>
+  (['MCQ', 'CODING', 'WRITTEN'] as const)
+    .map((type) => [questions.filter((q) => typeOfQuestion(q) === type).length, type === 'MCQ' ? 'MCQ' : type.toLowerCase()] as const)
+    .filter(([count]) => count)
+    .map(([count, name]) => `${count} ${name}`)
+    .join(', ') || 'No questions';
 
 export const labelStyle: React.CSSProperties = { fontSize: 14, fontWeight: 700, color: 'var(--text-secondary)' };
 export const inputStyle: React.CSSProperties = {
@@ -97,7 +108,7 @@ export const StudioModal: React.FC<{ title: string; width: number; onClose: () =
   </div>
 );
 
-export const TypeBadge: React.FC<{ mcq: boolean }> = ({ mcq }) => (
+export const TypeBadge: React.FC<{ question: Pick<Question, 'type'> }> = ({ question }) => (
   <span
     style={{
       fontSize: 12,
@@ -110,6 +121,6 @@ export const TypeBadge: React.FC<{ mcq: boolean }> = ({ mcq }) => (
       whiteSpace: 'nowrap',
     }}
   >
-    {mcq ? 'MCQ' : 'Coding'}
+    {TYPE_LABELS[typeOfQuestion(question)]}
   </span>
 );
