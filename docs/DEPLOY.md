@@ -124,7 +124,8 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
   page, with the reason, and **Send again** emails the same code. The Activity page lists every email.
   To stay free, add everyone with **Add Many** and invite 90 a day, so 400 students need 5 days. Set the exam time in
   **Tests** before you invite: codes then work until the exam, and not only for 7 days. Do not change the time on the last
-  day, because telling 400 students again also takes 5 days.
+  day, because telling 400 students again also takes 5 days. A second test on the same day needs another email for each
+  student, so use the Pro plan for that month.
 
 ## Go-live checklist
 

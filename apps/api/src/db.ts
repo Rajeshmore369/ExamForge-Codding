@@ -47,6 +47,7 @@ export class Database {
     ...session,
     proctoringSession: { ...session.proctoringSession, events: undefined },
   }));
+  // One for each finished attempt, under the id of its assignment.
   candidateReports = new Table<CandidateReport>('candidate_reports', (report) => ({
     jobId: report.job?.id,
     assessmentId: report.assessment.id,
@@ -134,16 +135,18 @@ export class Database {
         ],
         [
           this.candidateReports,
-          (id, { jobId, assessmentId, assignmentId, sessionId, summary, decision }) =>
+          (id, { jobId, assessmentId, sessionId, summary, decision }) => {
+            const assignment = this.assignments.get(id)!;
             this.candidateReports.load(id, {
-              candidate: this.candidates.get(id)!,
+              candidate: this.candidates.get(assignment.candidateId)!,
               job: this.jobs.get(jobId),
               assessment: this.assessments.get(assessmentId)!,
-              assignment: this.assignments.get(assignmentId)!,
+              assignment,
               session: this.examSessions.get(sessionId)!,
               summary,
               decision,
-            }),
+            });
+          },
         ],
       ]),
     );
@@ -625,12 +628,8 @@ Explanation:
         candidateName: c.name,
         candidateEmail: c.email,
         secretCode: c.secretCode,
-        state:
-          c.status === 'COMPLETED'
-            ? 'COMPLETED'
-            : c.status === 'IN_PROGRESS'
-            ? 'IN_PROGRESS'
-            : 'INVITED',
+        // The demo candidate who is shown taking the exam has no exam that could end, so a new invitation is possible.
+        state: c.status === 'COMPLETED' ? 'COMPLETED' : 'INVITED',
         totalScore: c.id === 'cand_3' ? 100 : c.id === 'cand_4' ? 65 : undefined,
         integrityScore: c.id === 'cand_3' ? 98 : c.id === 'cand_4' ? 58 : undefined,
       };
@@ -846,7 +845,7 @@ Explanation:
         updatedAt: now,
       },
     };
-    this.candidateReports.set('cand_3', report);
+    this.candidateReports.set(report.assignment.id, report);
   }
 
   private seedCompletedCandidateElena(
@@ -1043,7 +1042,7 @@ function solution(capacity, ops) {
         updatedAt: now,
       },
     };
-    this.candidateReports.set('cand_4', report);
+    this.candidateReports.set(report.assignment.id, report);
   }
 }
 

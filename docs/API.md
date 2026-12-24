@@ -26,7 +26,7 @@ POST /api/v1/question-bank/delete — `ids` of questions that your company impor
 POST /api/v1/assessments/:id/questions — `type` is `MCQ`, `CODING` or `WRITTEN`
 POST /api/v1/assessments/:id/questions/from-bank — `ids` from the question bank
 DELETE /api/v1/assessments/:id/questions/:questionId
-POST /api/v1/assessments/:id/assign
+POST /api/v1/assessments/:id/assign — `candidateIds`; emails each one a new code and answers with those who were invited. It leaves out anyone who is taking an exam, already has a code for this test or has finished it. An unused code for another test stops working
 PATCH /api/v1/assessments/:id — `phonesAllowed`, `schedule` or both
 POST /api/v1/assessments/:id/stop — ends the exam for everyone taking the test and lets nobody else start; answers `stopped`, the number of exams it ended
 POST /api/v1/assessments/:id/reopen — lets candidates start again; ended exams stay ended
@@ -58,6 +58,8 @@ Administrators and HR managers can stop a test. Running exams end at that moment
 Candidates can use a phone, unless `phonesAllowed` is false on the test (`PATCH /api/v1/assessments/{id}`). Then phones and tablets get `403 PHONE_NOT_ALLOWED`. The browser says what it is, so this can be got around. Leaving the page, which includes answering a call or locking the screen, is one strike there too, and the camera gets a few seconds to come back afterwards. On touch screens, losing focus counts after 2 seconds instead of 0.3, because brushing the notification bar takes focus. A phone keyboard's own paste button sends no paste event, so only pastes over 80 characters are noticed. The report says when a phone was used.
 
 ## Reports
-GET /api/v1/reports/candidates/:id
+GET /api/v1/reports/candidates/:id — the exam that the candidate finished last
 POST /api/v1/reports/candidates/:id/marks — `questionId` and `score` for one written answer, in whole or half marks
-GET /api/v1/reports/export — an Excel file with the latest report of every student who finished; `assessmentId` limits it to one test, `timeZone` (such as `Asia/Kolkata`) sets the clock for its times
+GET /api/v1/reports/export — an Excel file with the latest report of every student for each test they finished; `assessmentId` limits it to one test, `timeZone` (such as `Asia/Kolkata`) sets the clock for its times
+
+A candidate can take more than one test, and each attempt has its own report. The report, its marks and its decision take `?assignmentId=` to name the attempt. `GET /api/v1/candidates` lists the latest result of each test in `results`. A new attempt at a test replaces the earlier result only in these lists and in the Excel file.

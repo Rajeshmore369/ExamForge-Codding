@@ -18,7 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import { inWords } from '../../lib/words';
-import { Candidate, Assessment, ExamSchedule, formatExamTime, isStoppedFor, Job, scheduleFor } from '@platform/shared';
+import { Candidate, Assessment, ExamSchedule, formatExamTime, isStoppedFor, Job, scheduleFor, whyNotInvite } from '@platform/shared';
 import { StopOneExam } from './StopExam';
 import { ImportCandidatesModal, ImportResult, NewCandidate } from './ImportCandidatesModal';
 
@@ -32,11 +32,12 @@ interface CandidatesViewProps {
   jobs: Job[];
   onCreateCandidate: (cand: Partial<Candidate>) => Promise<void>;
   onImportCandidates: (candidates: NewCandidate[]) => Promise<ImportResult>;
-  onAssignAssessment: (assessmentId: string, candidateIds: string[]) => Promise<void>;
+  /** Returns how many were invited. The server leaves out people who cannot get the test at that moment. */
+  onAssignAssessment: (assessmentId: string, candidateIds: string[]) => Promise<number>;
   /** Left out for people who may not stop an exam. */
   onStopExam?: (candidateId: string) => Promise<void>;
   onSendAgain: (candidateIds: string[]) => Promise<{ sending: number; skipped: number }>;
-  onSelectCandidateReport: (candidateId: string) => void;
+  onSelectCandidateReport: (candidateId: string, assignmentId: string) => void;
   onLaunchExamCode: (code: string) => void;
 }
 
@@ -69,6 +70,14 @@ const InvitationState = ({ invitation }: { invitation: NonNullable<Candidate['as
   );
 };
 
+const resultRow: React.CSSProperties = { display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 44 };
+
+const WHY_NOT = {
+  TAKING_EXAM: 'is taking an exam now',
+  FINISHED_IT: 'has already taken this test',
+  ALREADY_INVITED: 'already has a code for this test',
+};
+
 const sameTimes = (a?: ExamSchedule, b?: ExamSchedule) => a?.opensAt === b?.opensAt && a?.lastStartAt === b?.lastStartAt;
 
 export const CandidatesView: React.FC<CandidatesViewProps> = ({
@@ -99,8 +108,8 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
     return () => clearTimeout(timer);
   }, [againResult]);
   const [chosenAssessmentId, setChosenAssessmentId] = useState('');
-  // The list can load after this view opens.
-  const selectedAssessmentId = chosenAssessmentId || assessments[0]?.id || '';
+  // The list can load after this view opens. The newest test is most likely the one to send.
+  const selectedAssessmentId = chosenAssessmentId || assessments.at(-1)?.id || '';
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   // New Candidate Form State
@@ -121,11 +130,16 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
     return matchesSearch && matchesStatus;
   });
 
-  // A second invitation would cancel the first code, so only people without one can be ticked.
-  const canInvite = (c: Candidate) => !c.assignment?.secretCode;
-  const invitable = filteredCandidates.filter(canInvite);
+  const whyNot = (c: Candidate) => whyNotInvite(c, (c.results ?? []).map((r) => r.assessmentId), selectedAssessmentId);
+  const invitable = selectedAssessmentId ? filteredCandidates.filter((c) => !whyNot(c)) : [];
+  // Rejected people can be ticked one by one, but never by a button that ticks many.
+  const forAll = invitable.filter((c) => c.status !== 'REJECTED');
   // Only what is on the screen counts, so that nobody hidden by a search is invited by surprise.
   const chosen = invitable.filter((c) => ticked.has(c.id));
+
+  // The test can be changed in the dialog, and somebody can start an exam while it is open.
+  const toInvite = inviting.map((c) => candidates.find((now) => now.id === c.id) ?? c).filter((c) => !whyNot(c));
+  const losingCode = toInvite.filter((c) => c.status === 'INVITED');
 
   const notSent = filteredCandidates.filter((c) => c.status === 'INVITED' && c.assignment?.invitation?.state === 'NOT_SENT');
 
@@ -187,11 +201,17 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
   };
 
   const handleAssign = async () => {
-    if (!inviting.length || !selectedAssessmentId) return;
+    if (!toInvite.length || !selectedAssessmentId) return;
     setLoading(true);
     setInviteError(null);
     try {
-      await onAssignAssessment(selectedAssessmentId, inviting.map((c) => c.id));
+      const invited = await onAssignAssessment(selectedAssessmentId, toInvite.map((c) => c.id));
+      const missed = toInvite.length - invited;
+      setAgainResult(
+        missed
+          ? { text: `${missed} of ${toInvite.length} were not invited, because they are taking an exam now or already have this test.`, failed: true }
+          : null,
+      );
       setInviting([]);
       setTicked(new Set());
     } catch (err: unknown) {
@@ -299,13 +319,43 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
       </div>
 
       {/* Inviting many at once */}
-      {invitable.length > 0 && (
+      {assessments.length > 0 && filteredCandidates.length > 0 && (
         <div className="glass-panel" style={{ padding: '12px 20px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 600, minWidth: 0 }}>
+            Test to send
+            <select
+              value={selectedAssessmentId}
+              onChange={(e) => {
+                setChosenAssessmentId(e.target.value);
+                setTicked(new Set());
+              }}
+              style={{
+                minWidth: 0,
+                maxWidth: 320,
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: 15,
+              }}
+            >
+              {assessments.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.title}
+                </option>
+              ))}
+            </select>
+          </label>
           <span style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
-            {chosen.length ? `${chosen.length} of ${invitable.length} ticked` : `${invitable.length} not invited yet`}
+            {chosen.length
+              ? `${chosen.length} of ${invitable.length} ticked`
+              : invitable.length
+                ? `${invitable.length} can get this test`
+                : 'Everyone shown already has this test or is taking an exam. Choose another test.'}
           </span>
-          {invitable.length > FIRST_BATCH && (
-            <button onClick={() => setTicked(new Set(invitable.slice(0, FIRST_BATCH).map((c) => c.id)))} style={secondaryButton}>
+          {forAll.length > FIRST_BATCH && (
+            <button onClick={() => setTicked(new Set(forAll.slice(0, FIRST_BATCH).map((c) => c.id)))} style={secondaryButton}>
               Tick the next {FIRST_BATCH}
             </button>
           )}
@@ -373,10 +423,10 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               <th style={{ padding: '14px 0 14px 20px', width: 36 }}>
                 <input
                   type="checkbox"
-                  aria-label="Tick everyone shown who is not invited yet"
-                  disabled={!invitable.length}
-                  checked={invitable.length > 0 && chosen.length === invitable.length}
-                  onChange={(e) => setTicked(new Set(e.target.checked ? invitable.map((c) => c.id) : []))}
+                  aria-label="Tick everyone shown who can get this test"
+                  disabled={!forAll.length}
+                  checked={forAll.length > 0 && forAll.every((c) => ticked.has(c.id))}
+                  onChange={(e) => setTicked(new Set(e.target.checked ? forAll.map((c) => c.id) : []))}
                 />
               </th>
               <th style={{ padding: '14px 20px' }}>Candidate</th>
@@ -392,10 +442,11 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
             {filteredCandidates.map((cand) => {
               const assignment = cand.assignment;
               const hasCode = Boolean(assignment?.secretCode);
-              const isCompleted = cand.status === 'COMPLETED';
               const isInProgress = cand.status === 'IN_PROGRESS';
-              const trustScore = assignment?.integrityScore ?? 100;
-              const isHighRisk = trustScore < 70;
+              const results = cand.results ?? [];
+              const latest = results.at(-1);
+              const isFinished = Boolean(latest) && !isInProgress && cand.status !== 'INVITED';
+              const reason = selectedAssessmentId ? whyNot(cand) : undefined;
 
               return (
                 <tr
@@ -407,14 +458,14 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   }}
                 >
                   <td style={{ padding: '16px 0 16px 20px' }}>
-                    {canInvite(cand) && (
-                      <input
-                        type="checkbox"
-                        aria-label={`Tick ${cand.name}`}
-                        checked={ticked.has(cand.id)}
-                        onChange={() => toggle(cand.id)}
-                      />
-                    )}
+                    <input
+                      type="checkbox"
+                      aria-label={`Tick ${cand.name}`}
+                      title={reason && `${cand.name} ${WHY_NOT[reason]}`}
+                      disabled={Boolean(reason) || !selectedAssessmentId}
+                      checked={!reason && ticked.has(cand.id)}
+                      onChange={() => toggle(cand.id)}
+                    />
                   </td>
 
                   {/* Candidate */}
@@ -523,61 +574,86 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     ) : (
                       <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>Not assigned</span>
                     )}
+                    {hasCode && (
+                      <div style={{ marginTop: 6, maxWidth: 240, fontSize: 14, color: 'var(--text-secondary)' }}>{assignment?.assessmentTitle}</div>
+                    )}
                     {cand.status === 'INVITED' && <InvitationState invitation={assignment?.invitation} />}
                   </td>
 
-                  {/* Exam Result */}
-                  <td style={{ padding: '16px 16px' }}>
-                    {isCompleted ? (
-                      <div>
-                        <div style={{ fontWeight: 700, color: 'var(--text-success)', fontSize: 15 }}>
-                          {assignment?.totalScore ?? 0} points
+                  {/* One line for each test that was finished */}
+                  <td style={{ padding: '16px 16px', verticalAlign: results.length ? 'top' : undefined }}>
+                    {results.map((result) => (
+                      <div key={result.assignmentId} style={resultRow}>
+                        <button
+                          onClick={() => onSelectCandidateReport(cand.id, result.assignmentId)}
+                          aria-label={`Open the report of ${cand.name} for ${result.assessmentTitle}`}
+                          style={{ padding: 0, border: 'none', background: 'none', textAlign: 'left', fontWeight: 700, fontSize: 15, color: 'var(--text-success)', textDecoration: 'underline', cursor: 'pointer' }}
+                        >
+                          {result.totalScore} points
+                        </button>
+                        <div
+                          title={result.assessmentTitle}
+                          style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: result.toMark ? 'var(--text-warning)' : 'var(--text-muted)' }}
+                        >
+                          {result.toMark ? `${result.toMark} to mark, ` : ''}
+                          {result.assessmentTitle}
                         </div>
-                        {Boolean(assignment?.toMark) && (
-                          <div style={{ color: 'var(--text-warning)', fontSize: 14 }}>{assignment!.toMark} written to mark</div>
-                        )}
                       </div>
-                    ) : isInProgress ? (
+                    ))}
+                    {isInProgress ? (
                       <div style={{ color: 'var(--text-info)', fontSize: 14, display: 'flex', alignItems: 'center', gap: 4 }}>
                         <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--text-info)' }} />
                         Taking the exam
                       </div>
                     ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>—</span>
+                      !latest && <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>—</span>
                     )}
                   </td>
 
                   {/* AI Proctoring */}
-                  <td style={{ padding: '16px 16px' }}>
-                    {isCompleted ? (
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '3px 8px',
-                          borderRadius: 6,
-                          fontSize: 13,
-                          fontWeight: 700,
-                          background: isHighRisk ? 'var(--tint-danger)' : 'var(--tint-success)',
-                          color: isHighRisk ? 'var(--text-danger)' : 'var(--text-success)',
-                          border: `1px solid ${isHighRisk ? 'var(--line-danger)' : 'var(--line-success)'}`,
-                        }}
-                      >
-                        {isHighRisk ? <AlertTriangle size={12} /> : <ShieldCheck size={12} />}
-                        {trustScore}%
-                      </div>
-                    ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>—</span>
-                    )}
+                  <td style={{ padding: '16px 16px', verticalAlign: results.length ? 'top' : undefined }}>
+                    {results.map(({ assignmentId, integrityScore }) => {
+                      const isHighRisk = integrityScore < 70;
+                      return (
+                        <div key={assignmentId} style={{ ...resultRow, alignItems: 'flex-start' }}>
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              padding: '3px 8px',
+                              borderRadius: 6,
+                              fontSize: 13,
+                              fontWeight: 700,
+                              background: isHighRisk ? 'var(--tint-danger)' : 'var(--tint-success)',
+                              color: isHighRisk ? 'var(--text-danger)' : 'var(--text-success)',
+                              border: `1px solid ${isHighRisk ? 'var(--line-danger)' : 'var(--line-success)'}`,
+                            }}
+                          >
+                            {isHighRisk ? <AlertTriangle size={12} /> : <ShieldCheck size={12} />}
+                            {integrityScore}%
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {!latest && <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>—</span>}
                   </td>
 
                   {/* Actions */}
                   <td style={{ padding: '16px 20px', textAlign: 'right' }}>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                      {isCompleted ? (
+                      {isFinished && (
                         <button
-                          onClick={() => onSelectCandidateReport(cand.id)}
+                          onClick={() => openInvite([cand])}
+                          style={{ ...secondaryButton, padding: '6px 12px', borderRadius: 6, fontSize: 14, gap: 4, whiteSpace: 'nowrap' }}
+                        >
+                          <Send size={12} />
+                          New test
+                        </button>
+                      )}
+                      {isFinished ? (
+                        <button
+                          onClick={() => onSelectCandidateReport(cand.id, latest!.assignmentId)}
                           style={{
                             padding: '6px 12px',
                             borderRadius: 6,
@@ -824,7 +900,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
           <div className="glass-panel" style={{ width: '100%', maxWidth: 500, padding: 28, background: 'var(--bg-card)' }}>
             <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Choose a test and make an exam code</h2>
             <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 20 }}>
-              Invite <strong>{inviting.length === 1 ? inviting[0].name : `${inviting.length} candidates`}</strong>. Each person gets
+              Invite <strong>{inviting.length === 1 ? inviting[0].name : `${toInvite.length} candidates`}</strong>. Each person gets
               their own secret code{chosenSchedule ? '' : ', which works for 7 days'}.
             </p>
 
@@ -852,6 +928,22 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 </select>
               </div>
 
+              {toInvite.length < inviting.length && (
+                <p role="status" style={{ fontSize: 14, color: 'var(--text-warning)' }}>
+                  {inviting.length === 1
+                    ? `${inviting[0].name} ${WHY_NOT[whyNot(candidates.find((c) => c.id === inviting[0].id) ?? inviting[0]) ?? 'TAKING_EXAM']}. Choose another test.`
+                    : `${inviting.length - toInvite.length} left out, because they are taking an exam now or already have this test.`}{' '}
+                  To let someone take the same test again, open their report and choose Ask to retake.
+                </p>
+              )}
+              {losingCode.length > 0 && (
+                <p role="status" style={{ fontSize: 14, color: 'var(--text-warning)' }}>
+                  {losingCode.length === 1
+                    ? `${losingCode[0].name} has not started ${losingCode[0].assignment?.assessmentTitle ?? 'an earlier test'} yet. The code for it stops working.`
+                    : `${losingCode.length} of them have not started an earlier test yet. Their codes for it stop working.`}
+                </p>
+              )}
+
               {chosenSchedule && (
                 <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                   The email says that the test opens on <strong>{formatExamTime(chosenSchedule.opensAt)}</strong> and that the last time
@@ -864,11 +956,11 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                   ✉️ Automated Dispatch Notification
                 </div>
                 <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
-                  {inviting.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The candidate list shows whether it was sent. You can also copy the code from the candidate list.
+                  {toInvite.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The candidate list shows whether it was sent. You can also copy the code from the candidate list.
                 </p>
-                {inviting.length > FREE_EMAILS_PER_DAY && (
+                {toInvite.length > FREE_EMAILS_PER_DAY && (
                   <p role="alert" style={{ fontSize: 14, color: 'var(--text-warning)', marginTop: 8 }}>
-                    Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days{chosenSchedule ? ', before the exam' : ''}.
+                    Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days{chosenSchedule ? ', before the exam' : ''}. A second test on the same day counts too.
                   </p>
                 )}
               </div>
@@ -897,7 +989,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 </button>
                 <button
                   onClick={handleAssign}
-                  disabled={loading || !selectedAssessmentId}
+                  disabled={loading || !selectedAssessmentId || !toInvite.length}
                   style={{
                     padding: '10px 20px',
                     borderRadius: 8,
@@ -909,7 +1001,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                     cursor: 'pointer',
                   }}
                 >
-                  {loading ? 'Inviting...' : inviting.length === 1 ? 'Send Invitation' : `Send ${inviting.length} Invitations`}
+                  {loading ? 'Inviting...' : toInvite.length > 1 ? `Send ${toInvite.length} Invitations` : 'Send Invitation'}
                 </button>
               </div>
             </div>

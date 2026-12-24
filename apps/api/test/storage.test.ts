@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { AddressInfo, connect, createServer as createTcpServer, Socket } from 'node:net';
 import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
-import { createDatabase, query, removeDatabases } from './environment';
+import { createDatabase, endRunningExam, query, removeDatabases } from './environment';
 
 // Set TEST_DATABASE_URL to a PostgreSQL server where databases can be created, for example
 // postgresql://postgres:postgres@localhost:5432/postgres. The tests make and remove their own.
@@ -73,6 +73,7 @@ const read = (path: string, as: string) => call(path, undefined, as, 'GET');
 const signIn = async (port = PORT) => (await call('/auth/login', { email: HR, password: PASSWORD }, '', 'POST', port)).cookie;
 
 async function begin(hr: string, candidateId: string, durationMinutes = 60) {
+  await endRunningExam(`http://127.0.0.1:${PORT}/api/v1`, hr, candidateId);
   const asm = await call('/assessments', { title: 'T', durationMinutes }, hr);
   const [{ secretCode }] = (await call(`/assessments/${asm.body.data.id}/assign`, { candidateIds: [candidateId] }, hr)).body.data;
   const entered = await call('/exam/authenticate', { secretCode });
@@ -156,6 +157,20 @@ test('an exam whose time ran out while the API was down is graded when it is bac
   await wait(5700);
   const { session, summary } = (await read('/reports/candidates/cand_2', hr)).body.data;
   assert.deepEqual([session.id, session.submittedAt, summary.finalScore], [exam.id, exam.expiresAt, 8]);
+});
+
+test('reports from before a candidate could have more than one are kept', options, async () => {
+  const hr = await signIn();
+  const before = (await read('/reports/candidates/cand_4', hr)).body;
+  await crash();
+  // As it was: the report has the id of the candidate.
+  await query(database, 'ALTER TABLE candidate_reports DROP CONSTRAINT candidate_reports_id_fkey');
+  await query(database, "DELETE FROM candidate_reports WHERE id <> 'asgn_cand_4'");
+  await query(database, "UPDATE candidate_reports SET id = 'cand_4'");
+  await query(database, 'ALTER TABLE candidate_reports ADD CONSTRAINT candidate_reports_id_fkey FOREIGN KEY (id) REFERENCES candidates (id)');
+  await query(database, "DELETE FROM schema_migrations WHERE name = '003_report_per_attempt.sql'");
+  api = await launch(database.href);
+  assert.deepEqual((await read('/reports/candidates/cand_4', hr)).body, before);
 });
 
 test('text that PostgreSQL cannot store does not block saving', options, async () => {

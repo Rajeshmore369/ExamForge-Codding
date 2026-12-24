@@ -30,6 +30,19 @@ export async function query(url: string | URL, sql: string) {
   }
 }
 
+/** Ends the exam that a candidate is taking, if any, because nobody can be invited while one is running. */
+export async function endRunningExam(api: string, staff: string, candidateId: string) {
+  const call = async (path: string, method = 'GET') =>
+    (await fetch(api + path, { method, headers: { Cookie: staff } })).json();
+  await call(`/candidates/${candidateId}/stop-exam`, 'POST');
+  for (let i = 0; i < 100; i++) {
+    const { assignment } = (await call('/candidates')).data.find((c: any) => c.id === candidateId);
+    if (assignment?.state !== 'IN_PROGRESS') return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`The exam of ${candidateId} did not end`);
+}
+
 const created: string[] = [];
 
 export async function removeDatabases() {

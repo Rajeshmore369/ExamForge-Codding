@@ -9,7 +9,7 @@ import { JobsView } from '../components/hr/JobsView';
 import { CandidatesView } from '../components/hr/CandidatesView';
 import { AssessmentsView } from '../components/hr/AssessmentsView';
 import { CandidateReportView } from '../components/hr/CandidateReportView';
-import { FinishedExams, hasFinished } from '../components/hr/FinishedExams';
+import { FinishedExams, finishedTests } from '../components/hr/FinishedExams';
 import { DownloadReports } from '../components/hr/DownloadReports';
 import { AuditLogsView } from '../components/hr/AuditLogsView';
 import { ExamAuthView } from '../components/exam/ExamAuthView';
@@ -115,9 +115,9 @@ export default function Home() {
   }, [loadData, signedIn]);
 
   // Handle Candidate Report Selection
-  const handleSelectCandidateReport = async (candidateId: string) => {
+  const handleSelectCandidateReport = async (candidateId: string, assignmentId: string) => {
     try {
-      const report = await api.getCandidateReport(candidateId);
+      const report = await api.getCandidateReport(candidateId, assignmentId);
       setCurrentReport(report);
       setSelectedReportId(candidateId);
       setHrTab('reports');
@@ -241,9 +241,8 @@ export default function Home() {
         hrTab={hrTab}
         setHrTab={(t) => {
           setHrTab(t);
-          if (t !== 'reports') {
-            setSelectedReportId(null);
-          }
+          setSelectedReportId(null);
+          setCurrentReport(null);
         }}
         onResetData={staff?.demoResetEnabled && canManage ? handleResetData : undefined}
         staffName={staff?.user.name}
@@ -301,8 +300,9 @@ export default function Home() {
                   return result;
                 }}
                 onAssignAssessment={async (asmId, cIds) => {
-                  await api.assignCandidates(asmId, cIds);
-                  loadData();
+                  const invited = await api.assignCandidates(asmId, cIds);
+                  await loadData();
+                  return invited.length;
                 }}
                 onStopExam={
                   canManage
@@ -377,14 +377,15 @@ export default function Home() {
                     report={currentReport}
                     onBack={() => {
                       setSelectedReportId(null);
+                      setCurrentReport(null);
                       setHrTab('candidates');
                     }}
                     onUpdateDecision={async (candId, decision) => {
-                      await api.updateDecision(candId, decision);
+                      await api.updateDecision(candId, currentReport.assignment.id, decision);
                       loadData();
                     }}
                     onMark={async (candId, questionId, score) => {
-                      const { submission, summary, decision } = await api.markAnswer(candId, questionId, score);
+                      const { submission, summary, decision } = await api.markAnswer(candId, currentReport.assignment.id, questionId, score);
                       const report = {
                         ...currentReport,
                         summary,
@@ -403,10 +404,10 @@ export default function Home() {
                         <h1>Reports</h1>
                         <p>Everyone who has finished an exam. Open a report to see the answers and what the camera noticed.</p>
                       </div>
-                      {candidates.some(hasFinished) && <DownloadReports assessments={assessments} />}
+                      {finishedTests(candidates).length > 0 && <DownloadReports assessments={assessments} />}
                     </header>
                     <section className="sheet">
-                      <FinishedExams candidates={candidates.filter(hasFinished)} onOpen={handleSelectCandidateReport} />
+                      <FinishedExams candidates={candidates} onOpen={handleSelectCandidateReport} />
                     </section>
                   </div>
                 )}
@@ -449,9 +450,9 @@ export default function Home() {
                 session={activeSession}
                 onViewReportAsHr={
                   signedIn
-                    ? (candId) => {
+                    ? () => {
                         setMode('HR');
-                        handleSelectCandidateReport(candId);
+                        handleSelectCandidateReport(activeSession.candidateId, activeSession.assignmentId);
                       }
                     : undefined
                 }

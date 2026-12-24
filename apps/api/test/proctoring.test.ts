@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
-import { removeDatabases, testEnvironment } from './environment';
+import { endRunningExam, removeDatabases, testEnvironment } from './environment';
 
 // A stand-in for apps/runner. Code containing "good" returns [0, 2], which is the right answer to one sample of q_1.
 const PORT = 4313;
@@ -38,6 +38,7 @@ const report = async (candidateId: string) =>
   (await call(`/reports/candidates/${candidateId}`, undefined, hr, 'GET')).body.data;
 
 async function begin(candidateId: string, durationMinutes = 60) {
+  await endRunningExam(`http://127.0.0.1:${PORT}/api/v1`, hr, candidateId);
   const asm = await call('/assessments', { title: 'T', durationMinutes }, hr);
   const [{ secretCode }] = (await call(`/assessments/${asm.body.data.id}/assign`, { candidateIds: [candidateId] }, hr)).body.data;
   const entered = await call('/exam/authenticate', { secretCode }, '');

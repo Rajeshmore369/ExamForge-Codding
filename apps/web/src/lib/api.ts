@@ -295,21 +295,21 @@ export const api = {
     request<any>(`/proctoring/${sessionId}/timeline`),
 
   // Reports & Audits
-  getCandidateReport: (candidateId: string) =>
-    request<CandidateReport>(`/reports/candidates/${candidateId}`),
+  getCandidateReport: (candidateId: string, assignmentId: string) =>
+    request<CandidateReport>(`/reports/candidates/${candidateId}?assignmentId=${assignmentId}`),
   /** An Excel file with the reports of one test, or of all tests. */
   downloadReports: async (assessmentId?: string): Promise<Blob> => {
     const query = new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     if (assessmentId) query.set('assessmentId', assessmentId);
     return (await send(`/reports/export?${query}`)).blob();
   },
-  markAnswer: (candidateId: string, questionId: string, score: number) =>
-    request<Pick<CandidateReport, 'summary' | 'decision'> & { submission: Submission }>(`/reports/candidates/${candidateId}/marks`, {
+  markAnswer: (candidateId: string, assignmentId: string, questionId: string, score: number) =>
+    request<Pick<CandidateReport, 'summary' | 'decision'> & { submission: Submission }>(`/reports/candidates/${candidateId}/marks?assignmentId=${assignmentId}`, {
       method: 'POST',
       body: JSON.stringify({ questionId, score }),
     }),
-  updateDecision: (candidateId: string, decision: { status?: string; notes?: string }) =>
-    request<any>(`/reports/candidates/${candidateId}/decision`, {
+  updateDecision: (candidateId: string, assignmentId: string, decision: { status?: string; notes?: string }) =>
+    request<any>(`/reports/candidates/${candidateId}/decision?assignmentId=${assignmentId}`, {
       method: 'POST',
       body: JSON.stringify(decision),
     }),

@@ -228,6 +228,24 @@ export function saveWrittenAnswer(session: ExamSession, question: Question, text
 }
 
 // ---------------- Results ----------------
+/** The report of the latest attempt at each test, for each candidate of a company, in the order they finished. */
+export function latestReports(companyId: string): CandidateReport[] {
+  const latest = new Map<string, CandidateReport>();
+  for (const report of db.candidateReports.values()) {
+    if (report.candidate.companyId !== companyId) continue;
+    const key = `${report.candidate.id} ${report.assessment.id}`;
+    latest.delete(key);
+    latest.set(key, report);
+  }
+  return [...latest.values()];
+}
+
+/** The report of one attempt, or of the exam that this candidate finished last. */
+export const reportOf = (candidate: Candidate, assignmentId?: string): CandidateReport | undefined =>
+  Array.from(db.candidateReports.values())
+    .filter((r) => r.candidate === candidate && (assignmentId === undefined || r.assignment.id === assignmentId))
+    .at(-1);
+
 function resultOf(session: ExamSession, assessment: Assessment) {
   const maxScore = session.maxScore ?? 0;
   const finalScore = session.totalScore ?? 0;
@@ -265,7 +283,7 @@ export function markWrittenAnswer(report: CandidateReport, submission: Submissio
     // Staff can write notes without deciding. Those stay.
     if (decision.notes === before.notes) decision.notes = notes;
   }
-  db.candidateReports.save(report.candidate.id);
+  db.candidateReports.save(assignment.id);
 
   assignment.totalScore = session.totalScore;
   assignment.toMark = report.summary.toMark;
@@ -387,7 +405,7 @@ function finishExam(session: ExamSession) {
       updatedAt: endedAt,
     },
   };
-  db.candidateReports.set(candidate.id, report);
+  db.candidateReports.set(assignment.id, report);
 
   db.addAuditLog({
     companyId: candidate.companyId,
