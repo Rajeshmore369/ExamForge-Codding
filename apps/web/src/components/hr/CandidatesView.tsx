@@ -22,10 +22,6 @@ import { Candidate, Assessment, ExamSchedule, formatExamTime, isStoppedFor, Job,
 import { StopOneExam } from './StopExam';
 import { ImportCandidatesModal, ImportResult, NewCandidate } from './ImportCandidatesModal';
 
-/** The free plan of the email provider sends this many a day. */
-const FREE_EMAILS_PER_DAY = 100;
-const FIRST_BATCH = 90;
-
 interface CandidatesViewProps {
   candidates: Candidate[];
   assessments: Assessment[];
@@ -354,11 +350,6 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 ? `${invitable.length} can get this test`
                 : 'Everyone shown already has this test or is taking an exam. Choose another test.'}
           </span>
-          {forAll.length > FIRST_BATCH && (
-            <button onClick={() => setTicked(new Set(forAll.slice(0, FIRST_BATCH).map((c) => c.id)))} style={secondaryButton}>
-              Tick the next {FIRST_BATCH}
-            </button>
-          )}
           {chosen.length > 0 && (
             <>
               <button onClick={() => setTicked(new Set())} style={secondaryButton}>
@@ -384,8 +375,8 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 <AlertTriangle size={16} />
                 {notSent.length === 1 ? '1 invitation email was not sent' : `${notSent.length} invitation emails were not sent`}
               </span>
-              <button onClick={() => sendAgain(notSent.slice(0, FIRST_BATCH))} disabled={sendingAgain} style={secondaryButton}>
-                <Send size={14} /> Send {notSent.length > FIRST_BATCH ? `the first ${FIRST_BATCH}` : notSent.length === 1 ? 'it' : `all ${notSent.length}`} again
+              <button onClick={() => sendAgain(notSent)} disabled={sendingAgain} style={secondaryButton}>
+                <Send size={14} /> Send {notSent.length === 1 ? 'it' : `all ${notSent.length}`} again
               </button>
             </>
           )}
@@ -395,8 +386,8 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 <AlertTriangle size={16} />
                 {oldTime.length === 1 ? '1 invited candidate does' : `${oldTime.length} invited candidates do`} not know the new exam time
               </span>
-              <button onClick={() => sendAgain(oldTime.slice(0, FIRST_BATCH))} disabled={sendingAgain} style={secondaryButton}>
-                <Send size={14} /> Email the new time{oldTime.length > FIRST_BATCH ? ` to the first ${FIRST_BATCH}` : ''}
+              <button onClick={() => sendAgain(oldTime)} disabled={sendingAgain} style={secondaryButton}>
+                <Send size={14} /> Email the new time
               </button>
             </>
           )}
@@ -958,11 +949,6 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
                   {toInvite.length === 1 ? 'The candidate gets' : 'Each candidate gets'} an email with the secret exam code and instructions. The candidate list shows whether it was sent. You can also copy the code from the candidate list.
                 </p>
-                {toInvite.length > FREE_EMAILS_PER_DAY && (
-                  <p role="alert" style={{ fontSize: 14, color: 'var(--text-warning)', marginTop: 8 }}>
-                    Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days{chosenSchedule ? ', before the exam' : ''}. A second test on the same day counts too.
-                  </p>
-                )}
               </div>
 
               {!assessments.length && (

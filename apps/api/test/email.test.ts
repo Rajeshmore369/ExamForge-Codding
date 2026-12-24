@@ -12,12 +12,20 @@ const FROM = 'ExamForge <exams@exams.test>';
 
 // Stands in for Resend, so no real email is sent.
 let answers: (number | [status: number, body: object])[] = [];
+let limitPerSecond = Infinity;
+let recent: number[] = [];
 const received: { path?: string; authorization?: string; key?: string; body: any }[] = [];
 const resend = createServer(async (req, res) => {
   let text = '';
   for await (const chunk of req) text += chunk;
   const { authorization, 'idempotency-key': key } = req.headers;
   received.push({ path: req.url, authorization, key: String(key), body: JSON.parse(text) });
+  recent = recent.filter((time) => time > Date.now() - 1000);
+  if (recent.length >= limitPerSecond) {
+    res.writeHead(429, { 'Content-Type': 'application/json', 'retry-after': '1' }).end('{"name":"rate_limit_exceeded"}');
+    return;
+  }
+  recent.push(Date.now());
   const answer = answers.shift() ?? 200;
   const [status, content] = Array.isArray(answer) ? answer : [answer, answer === 200 ? { id: 'x' } : { message: 'no' }];
   res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(content));
@@ -181,4 +189,23 @@ test('a decision is emailed once, without the private notes', async () => {
   assert.ok(!JSON.stringify(received).includes('private words'));
   assert.ok(received.at(-1)!.body.html.includes(code), 'the emailed code is the one that works');
   assert.equal((await call('/candidates')).body.data.find((c: any) => c.id === id).assignment.secretCode, code);
+});
+
+test('many invitations at once all go out within the rate limit of the provider', async () => {
+  const MANY = 40;
+  await wait(1000);
+  received.length = 0;
+  limitPerSecond = 10;
+  const list = Array.from({ length: MANY }, (_, i) => ({ name: `Student ${i}`, email: `many${i}@candidates.test` }));
+  const { created } = (await call('/candidates/import', { candidates: list })).body.data;
+  const asm = (await call('/assessments', { title: 'For all', durationMinutes: 60 })).body.data;
+  const invited = await call(`/assessments/${asm.id}/assign`, { candidateIds: created.map((c: any) => c.id) });
+  assert.equal(invited.body.data.length, MANY);
+  const states = async () =>
+    (await call('/candidates')).body.data.filter((c: any) => c.assignment?.assessmentId === asm.id).map((c: any) => c.assignment.invitation.state);
+  await until(async () => !(await states()).includes('SENDING'));
+  limitPerSecond = Infinity;
+  assert.deepEqual(new Set(await states()), new Set(['SENT']));
+  assert.equal(new Set(received.map((r) => r.body.to[0])).size, MANY);
+  assert.ok(received.length > MANY, 'the limit was reached, and those emails were tried again');
 });
