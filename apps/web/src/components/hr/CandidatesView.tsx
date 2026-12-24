@@ -18,7 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import { inWords } from '../../lib/words';
-import { Candidate, Assessment, Job } from '@platform/shared';
+import { Candidate, Assessment, ExamSchedule, formatExamTime, Job, scheduleFor } from '@platform/shared';
 import { ImportCandidatesModal, ImportResult, NewCandidate } from './ImportCandidatesModal';
 
 /** The free plan of the email provider sends this many a day. */
@@ -65,6 +65,8 @@ const InvitationState = ({ invitation }: { invitation: NonNullable<Candidate['as
     <div style={{ marginTop: 6, fontSize: 14, color: 'var(--text-muted)' }}>{state === 'SENDING' ? 'Sending the email…' : 'Email sent'}</div>
   );
 };
+
+const sameTimes = (a?: ExamSchedule, b?: ExamSchedule) => a?.opensAt === b?.opensAt && a?.lastStartAt === b?.lastStartAt;
 
 export const CandidatesView: React.FC<CandidatesViewProps> = ({
   candidates,
@@ -123,13 +125,22 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
 
   const notSent = filteredCandidates.filter((c) => c.status === 'INVITED' && c.assignment?.invitation?.state === 'NOT_SENT');
 
+  // The email names another exam time than the test has now. Nobody is told about a time that has passed.
+  const oldTime = filteredCandidates.filter((c) => {
+    const test = assessments.find((a) => a.id === c.assignment?.assessmentId);
+    if (c.status !== 'INVITED' || c.assignment?.invitation?.state !== 'SENT' || !test) return false;
+    const schedule = scheduleFor(c.assignment, test);
+    return !sameTimes(schedule, c.assignment.invitation.schedule) && !(schedule && Date.parse(schedule.lastStartAt) <= Date.now());
+  });
+  const chosenSchedule = assessments.find((a) => a.id === selectedAssessmentId)?.schedule;
+
   const sendAgain = async (people: Candidate[]) => {
     setSendingAgain(true);
     setAgainResult(null);
     try {
       const { sending, skipped } = await onSendAgain(people.map((c) => c.id));
       setAgainResult({
-        text: `Sending ${sending} ${sending === 1 ? 'invitation' : 'invitations'} again.${skipped ? ` ${skipped} left out, because the email is already on its way or the exam has started.` : ''}`,
+        text: `Sending ${sending} ${sending === 1 ? 'invitation' : 'invitations'} again.${skipped ? ` ${skipped} left out, because the email is already on its way, the exam has started or its time has passed.` : ''}`,
       });
     } catch (err: unknown) {
       setAgainResult({ text: err instanceof Error ? err.message : 'The invitations could not be sent again. Please try again.', failed: true });
@@ -311,7 +322,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
       )}
 
       {/* Invitations that did not go out */}
-      {(notSent.length > 0 || againResult) && (
+      {(notSent.length > 0 || oldTime.length > 0 || againResult) && (
         <div className="glass-panel" style={{ padding: '12px 20px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           {notSent.length > 0 && (
             <>
@@ -321,6 +332,17 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
               </span>
               <button onClick={() => sendAgain(notSent.slice(0, FIRST_BATCH))} disabled={sendingAgain} style={secondaryButton}>
                 <Send size={14} /> Send {notSent.length > FIRST_BATCH ? `the first ${FIRST_BATCH}` : notSent.length === 1 ? 'it' : `all ${notSent.length}`} again
+              </button>
+            </>
+          )}
+          {oldTime.length > 0 && (
+            <>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, color: 'var(--text-warning)' }}>
+                <AlertTriangle size={16} />
+                {oldTime.length === 1 ? '1 invited candidate does' : `${oldTime.length} invited candidates do`} not know the new exam time
+              </span>
+              <button onClick={() => sendAgain(oldTime.slice(0, FIRST_BATCH))} disabled={sendingAgain} style={secondaryButton}>
+                <Send size={14} /> Email the new time{oldTime.length > FIRST_BATCH ? ` to the first ${FIRST_BATCH}` : ''}
               </button>
             </>
           )}
@@ -798,7 +820,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
             <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Choose a test and make an exam code</h2>
             <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Invite <strong>{inviting.length === 1 ? inviting[0].name : `${inviting.length} candidates`}</strong>. Each person gets
-              their own secret code, which works for 7 days.
+              their own secret code{chosenSchedule ? '' : ', which works for 7 days'}.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -825,6 +847,13 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 </select>
               </div>
 
+              {chosenSchedule && (
+                <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
+                  The email says that the test opens on <strong>{formatExamTime(chosenSchedule.opensAt)}</strong> and that the last time
+                  to start is {formatExamTime(chosenSchedule.lastStartAt)}. Codes do not open it earlier.
+                </p>
+              )}
+
               <div style={{ padding: 14, background: 'var(--tint-indigo)', borderRadius: 8, border: '1px solid var(--line-indigo)' }}>
                 <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-indigo)', marginBottom: 4 }}>
                   ✉️ Automated Dispatch Notification
@@ -834,7 +863,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                 </p>
                 {inviting.length > FREE_EMAILS_PER_DAY && (
                   <p role="alert" style={{ fontSize: 14, color: 'var(--text-warning)', marginTop: 8 }}>
-                    Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days.
+                    Resend&apos;s free plan sends {FREE_EMAILS_PER_DAY} emails a day. With that plan, invite {FIRST_BATCH} today and the others on the next days{chosenSchedule ? ', before the exam' : ''}.
                   </p>
                 )}
               </div>

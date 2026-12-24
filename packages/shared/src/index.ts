@@ -224,6 +224,14 @@ export interface QuestionBank {
   templates: TestTemplate[];
 }
 
+/** When a test can be started. A student who starts at the last moment still gets the full time limit. */
+export interface ExamSchedule {
+  opensAt: string;
+  lastStartAt: string;
+  /** The time zone of the person who set it, for example Asia/Kolkata. Emails show the times in it. */
+  timeZone: string;
+}
+
 export interface NewAssessment {
   title: string;
   description?: string;
@@ -232,6 +240,7 @@ export interface NewAssessment {
   jobId?: string;
   questionBankIds: string[];
   phonesAllowed: boolean;
+  schedule?: ExamSchedule | null;
 }
 
 export interface Assessment {
@@ -247,6 +256,8 @@ export interface Assessment {
   rules?: string[];
   /** Whether candidates can take the test on a phone or a tablet. Only false stops them. */
   phonesAllowed?: boolean;
+  /** Without one, a candidate can start at any time while the code works. */
+  schedule?: ExamSchedule;
   createdAt: string;
   updatedAt: string;
 }
@@ -262,14 +273,40 @@ export interface AssessmentCandidate {
   secretCodeHash?: string;
   state: ExamState;
   scheduledAt?: string;
+  /** Counts only while no schedule applies. See scheduleFor. */
   expiresAt?: string;
+  /** A new attempt given after the test had opened. The schedule of the test does not hold it back. */
+  anyTime?: boolean;
   sessionId?: string;
   totalScore?: number;
   integrityScore?: number;
   toMark?: number; // Written answers that have no marks yet
   /** What happened to the last email with this code. SENT means that the email provider accepted it. */
-  invitation?: { state: 'SENDING' | 'SENT' | 'NOT_SENT'; problem?: string; at: string };
+  invitation?: {
+    state: 'SENDING' | 'SENT' | 'NOT_SENT';
+    problem?: string;
+    at: string;
+    /** The schedule that the email told the candidate. */
+    schedule?: ExamSchedule;
+  };
 }
+
+/** The schedule that this candidate has to keep to, if any. */
+export const scheduleFor = (assignment: AssessmentCandidate, assessment: Assessment): ExamSchedule | undefined =>
+  assignment.anyTime ? undefined : assessment.schedule;
+
+/** For example "Tuesday, 5 January 2027 at 10:00 am IST". Without a time zone, in that of the reader. */
+export const formatExamTime = (time: string, timeZone?: string): string =>
+  new Intl.DateTimeFormat('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    timeZone,
+  }).format(new Date(time));
 
 export interface TestCaseResult {
   testCaseId: string;

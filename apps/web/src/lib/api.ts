@@ -10,6 +10,7 @@ import {
   BankQuestion,
   QuestionBank,
   QuestionImport,
+  ExamSchedule,
   ExamSession,
   Submission,
   CandidateReport,
@@ -38,6 +39,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -75,6 +77,7 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
         errJson?.error?.message || `API error (${res.status}): ${res.statusText}`,
         res.status,
         errJson?.error?.code,
+        errJson?.error?.details,
       );
     }
 
@@ -137,6 +140,9 @@ export const api = {
     request<Assessment>('/assessments', { method: 'POST', body: JSON.stringify(data) }),
   setPhonesAllowed: (id: string, phonesAllowed: boolean) =>
     request<Assessment>(`/assessments/${id}`, { method: 'PATCH', body: JSON.stringify({ phonesAllowed }) }),
+  /** Null opens the test at any time. */
+  setSchedule: (id: string, schedule: ExamSchedule | null) =>
+    request<Assessment>(`/assessments/${id}`, { method: 'PATCH', body: JSON.stringify({ schedule }) }),
   deleteAssessment: (id: string) =>
     request<{ success: boolean }>(`/assessments/${id}`, { method: 'DELETE' }),
   addQuestion: (assessmentId: string, question: NewQuestion) =>

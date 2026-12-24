@@ -122,8 +122,9 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
 - **Resend:** the free plan sends 100 emails a day. Each invitation is one email, and each finished exam sends one to the
   company address. The Pro plan has no daily limit. An invitation that fails is marked **Not sent** on the Candidates
   page, with the reason, and **Send again** emails the same code. The Activity page lists every email.
-  To stay free, add everyone with **Add Many** and invite 90 a day. A code works for 7 days, so 400 students need 5 days,
-  and the exam must be before the first codes expire.
+  To stay free, add everyone with **Add Many** and invite 90 a day, so 400 students need 5 days. Set the exam time in
+  **Tests** before you invite: codes then work until the exam, and not only for 7 days. Do not change the time on the last
+  day, because telling 400 students again also takes 5 days.
 
 ## Go-live checklist
 

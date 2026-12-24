@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { ApiError } from '../../lib/api';
+import { ExamCountdown, NotOpenYet } from './ExamCountdown';
 import { ShieldCheck, Key, Mail, Terminal, ArrowRight, Lock, CheckCircle2, Sparkles } from 'lucide-react';
 
 interface ExamAuthViewProps {
@@ -13,18 +15,28 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Set while the code is right but the test has not opened yet
+  const [waiting, setWaiting] = useState<NotOpenYet | null>(null);
+
+  const enter = async () => {
+    try {
+      await onAuthenticate(secretCode.trim().toUpperCase());
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.code === 'EXAM_NOT_OPEN') return setWaiting(err.details as NotOpenYet);
+      // A student who is waiting goes on waiting when the connection is lost or the site is busy.
+      if (waiting && !(err instanceof ApiError && err.status < 500 && err.status !== 429)) return;
+      setWaiting(null);
+      setError(err instanceof Error ? err.message : 'Invalid secret code or exam expired.');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!secretCode) return;
     setLoading(true);
     setError(null);
-    try {
-      await onAuthenticate(secretCode.trim().toUpperCase());
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Invalid secret code or exam expired.');
-    } finally {
-      setLoading(false);
-    }
+    await enter();
+    setLoading(false);
   };
 
   return (
@@ -48,6 +60,21 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
           boxShadow: 'var(--card-shadow)',
         }}
       >
+        {waiting ? (
+          <>
+            <ExamCountdown exam={waiting} onCheck={enter} />
+            <div style={{ textAlign: 'center', marginTop: 16 }}>
+              <button
+                type="button"
+                onClick={() => setWaiting(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
+              >
+                Use another code
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
         {/* Header Icon */}
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <div
@@ -149,6 +176,8 @@ export const ExamAuthView: React.FC<ExamAuthViewProps> = ({ onAuthenticate, init
             <ArrowRight size={16} />
           </button>
         </form>
+          </>
+        )}
 
         {/* Requirements Bullet list */}
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--text-muted)' }}>

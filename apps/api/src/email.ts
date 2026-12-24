@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { ExamSchedule, formatExamTime } from '@platform/shared';
 import { db } from './db';
 import { isProduction, webOrigin } from './env';
 
@@ -51,15 +52,27 @@ interface Invitation {
   phonesAllowed: boolean;
   secretCode: string;
   expiresAt: string;
+  schedule?: ExamSchedule;
 }
 
-const invitationDetails = (data: Invitation) => html`
+const examTimes = ({ opensAt, lastStartAt, timeZone }: ExamSchedule) => html`
+<div style="background: #111827; padding: 20px; border-radius: 4px; border: 1px solid #38bdf8; margin: 24px 0; text-align: center;">
+<p style="color: #94a3b8; font-size: 12px; margin: 0 0 6px;">The test opens on</p>
+<div style="font-size: 18px; font-weight: bold; color: #f8fafc;">${formatExamTime(opensAt, timeZone)}</div>
+<p style="color: #cbd5e1; font-size: 13px; margin: 10px 0 0;">Start it no later than <strong>${formatExamTime(lastStartAt, timeZone)}</strong>.</p>
+</div>`;
+
+const invitationDetails = (data: Invitation) => html`${data.schedule ? examTimes(data.schedule) : ''}
 <div style="background: #111827; padding: 20px; border-radius: 4px; border: 1px solid #27354a; margin: 24px 0; text-align: center;">
 <p style="color: #94a3b8; font-size: 12px; margin: 0 0 6px;">Your secret exam code</p>
 <div style="font-size: 24px; font-weight: bold; color: #38bdf8; font-family: monospace;">${data.secretCode}</div>
 </div>
 <ul style="color: #cbd5e1; font-size: 13px; line-height: 1.6; padding-left: 20px;">
-<li>The code works until ${new Date(data.expiresAt).toUTCString()}. Do not share it.</li>
+${
+  data.schedule
+    ? html`<li>You can enter the code early. The page then counts down, and the test opens by itself. Do not share the code.</li>`
+    : html`<li>The code works until ${new Date(data.expiresAt).toUTCString()}. Do not share it.</li>`
+}
 ${data.phonesAllowed ? '' : html`<li><strong>Use a laptop or a computer.</strong> This test does not open on a phone or a tablet.</li>`}
 <li>You need a working camera and microphone. They are checked on your own device, and no video or sound is recorded.</li>
 <li>When something needs review, one still picture is sent to the hiring team. Pictures are deleted 1 day after they are taken.</li>
