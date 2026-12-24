@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { PROCTORING_CONSENT } from '@platform/shared';
 import { after, before, test } from 'node:test';
-import { removeDatabases, testEnvironment } from './environment';
+import { endRunningExam, removeDatabases, testEnvironment } from './environment';
 
 // A stand-in for apps/runner, so these tests need no Docker.
 const PORT = 4312;
@@ -47,6 +47,7 @@ async function begin(as: string, id: string) {
 }
 /** Invites a candidate to a new assessment and returns the access code. */
 async function invite(candidateId: string, durationMinutes = 60): Promise<string> {
+  await endRunningExam(`http://127.0.0.1:${PORT}/api/v1`, hr, candidateId);
   const asm = await call('/assessments', { title: 'T', durationMinutes }, hr);
   return (await call(`/assessments/${asm.body.data.id}/assign`, { candidateIds: [candidateId] }, hr)).body.data[0].secretCode;
 }
@@ -210,9 +211,8 @@ test('a re-exam is a clean attempt with a new code, and the old code stops worki
   assert.doesNotMatch(JSON.stringify((await call('/audit-logs', undefined, hr, 'GET')).body), new RegExp(secretCode));
 });
 
-test('reassigning cancels the attempt that is still running', async () => {
+test('a new invitation cancels an attempt that has not started', async () => {
   const old = await enter(await invite('cand_1'));
-  await begin(old.cookie, old.id);
   await invite('cand_1');
-  assert.equal((await answer(old.cookie, old.id)).body.error.code, 'EXAM_OVER');
+  assert.equal((await begin(old.cookie, old.id)).body.error.code, 'EXAM_OVER');
 });

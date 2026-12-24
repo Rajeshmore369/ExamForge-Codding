@@ -102,7 +102,21 @@ export interface Candidate {
   resumeUrl?: string;
   createdAt: string;
   updatedAt: string;
+  /** The latest invitation. Only its code works. */
   assignment?: AssessmentCandidate;
+  /** The latest result of each test that this person finished, newest last. Set on the list of candidates only. */
+  results?: TestResult[];
+}
+
+/** One finished test of a candidate, in short. */
+export interface TestResult {
+  /** The attempt, which names the report. */
+  assignmentId: string;
+  assessmentId: string;
+  assessmentTitle: string;
+  totalScore: number;
+  integrityScore: number;
+  toMark?: number; // Written answers that have no marks yet
 }
 
 /** The languages that candidates can write code in, with the names that people see. */
@@ -300,6 +314,20 @@ export const scheduleFor = (assignment: AssessmentCandidate, assessment: Assessm
 /** Whether staff stopped the test after giving this code. A new attempt that they grant afterwards can be started. */
 export const isStoppedFor = (assignment: AssessmentCandidate, { stoppedAt }: Assessment): boolean =>
   Boolean(stoppedAt) && (assignment.scheduledAt ?? '') <= stoppedAt!;
+
+/**
+ * Why a candidate cannot be invited to a test now, if there is a reason. A new invitation replaces the code before it,
+ * so nobody is invited while an exam is running, and nobody gets the same test twice by mistake.
+ */
+export function whyNotInvite(
+  { status, assignment }: Pick<Candidate, 'status' | 'assignment'>,
+  finishedAssessmentIds: string[],
+  assessmentId: string,
+): 'TAKING_EXAM' | 'FINISHED_IT' | 'ALREADY_INVITED' | undefined {
+  if (assignment?.state === 'IN_PROGRESS') return 'TAKING_EXAM';
+  if (finishedAssessmentIds.includes(assessmentId)) return 'FINISHED_IT';
+  return status === 'INVITED' && assignment?.assessmentId === assessmentId ? 'ALREADY_INVITED' : undefined;
+}
 
 /** For example "Tuesday, 5 January 2027 at 10:00 am IST". Without a time zone, in that of the reader. */
 export const formatExamTime = (time: string, timeZone?: string): string =>

@@ -130,6 +130,8 @@ test('an exam that staff stopped is in the file with its saved answers', async (
 test('all tests come in one file, without columns for single questions', async () => {
   const { students } = await download();
   assert.ok(new Set(students.map((s) => s.Test)).size > 1);
+  const { name } = (await call('/candidates', undefined, hr, 'GET')).body.data.find((c: any) => c.id === 'cand_1');
+  assert.deepEqual(students.filter((s) => s.Name === name).map((s) => s.Test), ['Paper', 'Stopped'], 'both tests of one student');
   assert.ok(!students.some((s) => Object.keys(s).some((header) => /^Q\d/.test(header))));
 });
 

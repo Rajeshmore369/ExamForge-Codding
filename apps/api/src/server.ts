@@ -33,6 +33,8 @@ import {
   finishIfExpired,
   issueAssignment,
   isRunning,
+  latestReports,
+  reportOf,
   saveChoice,
   saveSubmission,
   saveWrittenAnswer,
@@ -71,6 +73,8 @@ import {
   isMcq,
   isWritten,
   isStoppedFor,
+  TestResult,
+  whyNotInvite,
   typeOfQuestion,
   MAX_WRITTEN_ANSWER,
   MAX_ANSWER_EXPLANATION,
@@ -384,9 +388,15 @@ app.delete('/api/v1/jobs/:id', managers, (req: Request, res: Response) => {
 // Candidate Management
 // ----------------------------------------------------
 app.get('/api/v1/candidates', (_req: Request, res: Response) => {
+  const results = new Map<string, TestResult[]>();
+  for (const { candidate, assessment, assignment, summary } of latestReports(staffOf(res).company.id)) {
+    const { finalScore: totalScore, integrityScore, toMark } = summary;
+    const result = { assignmentId: assignment.id, assessmentId: assessment.id, assessmentTitle: assessment.title, totalScore, integrityScore, toMark };
+    results.set(candidate.id, [...(results.get(candidate.id) ?? []), result]);
+  }
   const list = ownedList(res, db.candidates).map((c) => {
     const job = c.jobId ? db.jobs.get(c.jobId) : undefined;
-    return { ...c, jobTitle: job?.title ?? c.jobTitle };
+    return { ...c, jobTitle: job?.title ?? c.jobTitle, results: results.get(c.id) ?? [] };
   });
   res.json({ data: list });
 });
@@ -871,7 +881,8 @@ function sendInvitation(candidate: Candidate, assessment: Assessment, assignment
 
 const hasClosed = (schedule: ExamSchedule | undefined) => Boolean(schedule) && Date.now() >= Date.parse(schedule!.lastStartAt);
 
-// Gives each candidate a new secret code and emails it
+// Gives each candidate a new secret code and emails it. The answer holds only those who were invited: it leaves out anyone
+// who is taking an exam, already has this test or has finished it. A code for another test that was not used stops working.
 app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
   const asm = owned(res, db.assessments, asmId);
@@ -887,11 +898,12 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
 
   const { candidateIds } = req.body;
   const ids: string[] = Array.isArray(candidateIds) ? candidateIds : [];
+  const finished = new Set(latestReports(asm.companyId).flatMap((r) => (r.assessment === asm ? r.candidate.id : [])));
   const assignments: any[] = [];
 
   for (const candId of ids) {
     const candidate = owned(res, db.candidates, candId);
-    if (!candidate) continue;
+    if (!candidate || whyNotInvite(candidate, finished.has(candidate.id) ? [asm.id] : [], asm.id)) continue;
 
     const assignment = issueAssignment(candidate, asm);
     assignments.push(assignment);
@@ -1331,10 +1343,13 @@ app.get('/api/v1/proctoring/:sessionId/timeline', requireStaff, async (req: Requ
   res.json({ data: (await db.withEvidence(session)).proctoringSession });
 });
 
+/** Which attempt of the candidate is meant. Without this, it is the exam that they finished last. */
+const attemptOf = (req: Request) => (typeof req.query.assignmentId === 'string' ? req.query.assignmentId : undefined);
+
 // A report exists only once the candidate has submitted an exam.
 app.get('/api/v1/reports/candidates/:id', async (req: Request, res: Response) => {
   const candidate = owned(res, db.candidates, req.params.id);
-  const report = candidate && db.candidateReports.get(candidate.id);
+  const report = candidate && reportOf(candidate, attemptOf(req));
   if (!report) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No exam report for this candidate yet' } });
   }
@@ -1346,7 +1361,7 @@ const exportSchema = z.object({
   timeZone: z.string().max(100).refine(isTimeZone, 'The time zone is not known').default('UTC'),
 });
 
-// The latest report of every student who finished, as one Excel file. Without a test, it covers all of them.
+// The latest report of every student for each test they finished, as one Excel file. Without a test, it covers all of them.
 app.get('/api/v1/reports/export', async (req: Request, res: Response) => {
   const input = exportSchema.safeParse(req.query);
   if (!input.success) return invalidInput(res, input.error);
@@ -1356,9 +1371,7 @@ app.get('/api/v1/reports/export', async (req: Request, res: Response) => {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
   }
   const { user, company } = staffOf(res);
-  const reports = Array.from(db.candidateReports.values()).filter(
-    (r) => r.candidate.companyId === company.id && (!asm || r.assessment.id === asm.id),
-  );
+  const reports = latestReports(company.id).filter((r) => !asm || r.assessment === asm);
   if (!reports.length) {
     return res.status(404).json({
       error: { code: 'NO_REPORT', message: asm ? 'Nobody has finished this test yet' : 'Nobody has finished an exam yet' },
@@ -1383,7 +1396,7 @@ app.get('/api/v1/reports/export', async (req: Request, res: Response) => {
 // Marks for one written answer. They can be changed later.
 app.post('/api/v1/reports/candidates/:id/marks', managers, (req: Request, res: Response) => {
   const candidate = owned(res, db.candidates, req.params.id);
-  const report = candidate && db.candidateReports.get(candidate.id);
+  const report = candidate && reportOf(candidate, attemptOf(req));
   const question = report?.assessment.questions.find((q) => q.id === req.body?.questionId);
   const submission = question && report?.session.submissions[question.id];
   if (!report || !question || submission?.writtenAnswer === undefined) {
@@ -1435,9 +1448,14 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
   if (!input.success) return invalidInput(res, input.error);
   const { status, notes } = input.data;
 
-  const report = db.candidateReports.get(candId);
+  const report = reportOf(cand, attemptOf(req));
   if (!report) {
     return res.status(409).json({ error: { code: 'NO_REPORT', message: 'This candidate has not completed an exam yet' } });
+  }
+  const takingExam = cand.assignment?.state === 'IN_PROGRESS';
+  if (status === 'RE_EXAM_REQUESTED' && takingExam) {
+    const message = `${cand.name} is taking an exam now. Ask for a new attempt after it ends.`;
+    return res.status(409).json({ error: { code: 'EXAM_IN_PROGRESS', message } });
   }
   const previous = report.decision;
   if (!status && previous) {
@@ -1450,7 +1468,7 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       updatedAt: new Date().toISOString(),
     };
   }
-  db.candidateReports.save(candId);
+  db.candidateReports.save(report.assignment.id);
 
   // Choosing the same status again must not email the candidate twice or replace a new exam code. A suggestion by the
   // evaluator does not count as chosen. Notes are for the hiring team, so they are never part of an email.
@@ -1462,11 +1480,11 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
       const opened = Boolean(asm.schedule) && Date.now() >= Date.parse(asm.schedule!.opensAt);
       sendInvitation(cand, asm, issueAssignment(cand, asm, opened), company, 'reExam');
     } else if (status === 'REJECTED') {
-      cand.status = 'REJECTED';
+      if (!takingExam) cand.status = 'REJECTED';
       db.candidates.save(cand.id);
       sendEmail(toCandidate(cand), emails.rejection(names));
     } else if (status === 'SHORTLISTED') {
-      cand.status = 'HIRED';
+      if (!takingExam) cand.status = 'HIRED';
       db.candidates.save(cand.id);
       sendEmail(toCandidate(cand), emails.shortlist(names));
     }

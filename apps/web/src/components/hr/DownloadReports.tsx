@@ -59,7 +59,7 @@ export const DownloadReports: React.FC<{ assessments: Assessment[] }> = ({ asses
           {problem}
         </p>
       ) : (
-        <p>One row for each student. Choose one test to also get the marks for each question side by side.</p>
+        <p>One row for each student and test. Choose one test to also get the marks for each question side by side.</p>
       )}
     </div>
   );

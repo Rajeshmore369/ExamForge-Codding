@@ -4,7 +4,7 @@ import React from 'react';
 import { Plus } from 'lucide-react';
 import { Candidate } from '@platform/shared';
 import { HRTab } from '../Navigation';
-import { FinishedExams, hasFinished, LOW_TRUST } from './FinishedExams';
+import { FinishedExams, finishedTests, hasFinished, LOW_TRUST } from './FinishedExams';
 
 interface DashboardViewProps {
   companyName: string;
@@ -20,7 +20,7 @@ interface DashboardViewProps {
     avgTrustScore: number;
   };
   candidates: Candidate[];
-  onSelectCandidateReport: (candidateId: string) => void;
+  onSelectCandidateReport: (candidateId: string, assignmentId: string) => void;
   onNavigateTab: (tab: HRTab) => void;
 }
 
@@ -36,8 +36,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const finished = candidates.filter(hasFinished);
   const taking = candidates.filter((c) => c.status === 'IN_PROGRESS');
   const invited = candidates.filter((c) => c.status === 'INVITED' || c.status === 'SCHEDULED');
-  const flagged = finished.filter((c) => (c.assignment?.integrityScore ?? 100) < LOW_TRUST).length;
-  const scores = finished.flatMap((c) => (c.assignment?.toMark ? [] : (c.assignment?.totalScore ?? [])));
+  const results = finishedTests(candidates).map(({ result }) => result);
+  const flagged = results.filter((r) => r.integrityScore < LOW_TRUST).length;
+  const scores = results.flatMap((r) => (r.toMark ? [] : r.totalScore));
   const averageScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
   const stages = [
     { label: 'Not invited yet', count: candidates.length - finished.length - taking.length - invited.length, tone: 'idle' },
@@ -83,16 +84,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <section className="sheet">
           <div className="sheet-head">
             <h2>Finished exams</h2>
-            {finished.length > 0 && (
+            {results.length > 0 && (
               <p>
                 {averageScore === null ? 'Waiting for scores' : `Average score ${averageScore}`}
                 {flagged > 0 && <>, <span className="flagged">{flagged} to check for cheating</span></>}
               </p>
             )}
           </div>
-          <FinishedExams candidates={finished.slice(0, ROWS)} onOpen={onSelectCandidateReport} />
-          {finished.length > ROWS && (
-            <button className="link" onClick={() => onNavigateTab('reports')}>See all {finished.length}</button>
+          <FinishedExams candidates={candidates} most={ROWS} onOpen={onSelectCandidateReport} />
+          {results.length > ROWS && (
+            <button className="link" onClick={() => onNavigateTab('reports')}>See all {results.length}</button>
           )}
         </section>
 

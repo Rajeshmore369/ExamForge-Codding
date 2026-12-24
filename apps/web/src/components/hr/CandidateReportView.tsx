@@ -22,6 +22,7 @@ import {
   Check,
   Eye,
 } from 'lucide-react';
+import { ApiError } from '../../lib/api';
 import { inWords } from '../../lib/words';
 import { CandidateReport, CODE_LANGUAGES, CodeLanguage, MonitoringGapReason, ProctoringEvent, isMcq, isWritten, ProctoringEventType, Submission } from '@platform/shared';
 import { McqAnswerReview } from './McqAnswerReview';
@@ -73,6 +74,10 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [selectedEvidenceModal, setSelectedEvidenceModal] = useState<ProctoringEvent | null>(null);
 
+  // Only the code of the latest invitation works.
+  const { status: stage, assignment: latest } = report.candidate;
+  const waitingFor = stage === 'INVITED' && latest && latest.id !== report.assignment.id ? latest.assessmentTitle : undefined;
+
   const isHighRisk = report.summary.integrityRisk === 'HIGH';
   const trustScore = report.summary.integrityScore;
   const { monitoring } = report.session.proctoringSession;
@@ -97,7 +102,7 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
       setDecisionStatus(status as any);
       showToast(`Hiring action saved: Candidate marked as ${status.replace(/_/g, ' ')}`);
     } catch (err) {
-      showToast('Failed to save decision. Please try again.');
+      showToast(err instanceof ApiError ? err.message : 'Failed to save decision. Please try again.');
     } finally {
       setSavingDecision(false);
     }
@@ -483,6 +488,11 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
             <span>Reject</span>
           </button>
         </div>
+        {waitingFor && (
+          <p style={{ width: '100%', margin: 0, fontSize: 14, color: 'var(--text-warning)' }}>
+            {report.candidate.name} has a code for {waitingFor} and has not started it. Ask to retake replaces that code.
+          </p>
+        )}
       </div>
 
       {/* Navigation Tabs */}
