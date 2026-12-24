@@ -1,5 +1,5 @@
-import type { Assessment, CandidateReport, Question, Submission } from '@platform/shared';
-import { CODE_LANGUAGES, typeOfQuestion } from '@platform/shared';
+import type { Assessment, CandidateReport, ExamSession, Question, Submission } from '@platform/shared';
+import { CODE_LANGUAGES, MAX_STRIKES, typeOfQuestion } from '@platform/shared';
 import { AUTO_EVALUATOR } from './exam';
 import { Cell, makeWorkbook, Sheet } from './xlsx';
 
@@ -18,6 +18,12 @@ const toSheet = <T>(name: string, columns: Column<T>[], items: T[]): Sheet => ({
   columns,
   rows: items.map((item) => columns.map((column) => column.value(item))),
 });
+
+function endingOf(session: ExamSession): string {
+  if (session.endedByStaff) return 'Stopped by your team';
+  if (session.proctoringSession.endedByStrikes) return `Ended after ${MAX_STRIKES} warnings`;
+  return session.submittedAt === session.expiresAt ? 'Time ran out' : 'Handed in by the student';
+}
 
 const date = (time: string | undefined) => (time ? new Date(time) : undefined);
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -103,7 +109,7 @@ const studentColumns = (timeZone: string): Column<CandidateReport>[] => {
     { header: 'Risk', value: (r) => RISKS[r.summary.integrityRisk] },
     { header: 'Time watched %', width: 16, value: (r) => r.session.proctoringSession.monitoring.coveragePercent },
     { header: 'Warnings', value: (r) => r.session.proctoringSession.strikes },
-    { header: 'Ended by warnings', width: 18, value: (r) => (r.session.proctoringSession.endedByStrikes ? 'Yes' : 'No') },
+    { header: 'How it ended', width: 26, value: ({ session }) => endingOf(session) },
     { header: 'On a phone', value: (r) => (r.session.hardwareChecks?.phone ? 'Yes' : 'No') },
     count('Left the exam tab', 'tabSwitches'),
     count('Moved to another window', 'windowBlurs'),

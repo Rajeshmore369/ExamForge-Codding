@@ -49,7 +49,7 @@ const MCQ = { type: 'MCQ', description: 'Two plus two?', marks: 2, options: [{ t
 const WRITTEN = { type: 'WRITTEN', description: 'Why?', marks: 4 };
 const FORMULA = '=HYPERLINK("http://example.com","<open>")';
 
-async function takeTest(asm: any, candidateId: string, choice: string | undefined, text: string) {
+async function takeTest(asm: any, candidateId: string, choice: string | undefined, text: string, stopped = false) {
   const [{ secretCode }] = (await call(`/assessments/${asm.id}/assign`, { candidateIds: [candidateId] })).body.data;
   const entered = await call('/exam/authenticate', { secretCode }, '');
   const as = entered.cookie;
@@ -59,6 +59,8 @@ async function takeTest(asm: any, candidateId: string, choice: string | undefine
   const [mcq, written] = asm.questions;
   if (choice) await call(`/exam/${id}/choice`, { questionId: mcq.id, optionIds: [choice], explanation: 'I counted' }, as);
   if (text) await call(`/exam/${id}/written-answer`, { questionId: written.id, text }, as);
+  if (stopped) await call(`/candidates/${candidateId}/stop-exam`, {});
+  // For a stopped exam this only waits for its result.
   assert.equal((await call(`/exam/${id}/submit`, {}, as)).body.data.session.state, 'COMPLETED');
 }
 
@@ -114,6 +116,15 @@ test('one file holds every student, answer and question of a test', async () => 
   const changed = await download(`?assessmentId=${asm.id}`);
   assert.equal(of(changed.students)[0]['Q2 (out of 2)'], undefined);
   assert.deepEqual(of(changed.answers).map((a) => a.Question), ['Q1', 'Removed']);
+});
+
+test('an exam that staff stopped is in the file with its saved answers', async () => {
+  const asm = (await call('/assessments', { title: 'Stopped', questions: [MCQ, WRITTEN] })).body.data;
+  await takeTest(asm, 'cand_5', 'opt_2', '', true);
+  await takeTest(asm, 'cand_1', 'opt_1', '');
+  const { students } = await download(`?assessmentId=${asm.id}`);
+  const byEnding = Object.fromEntries(students.map((s) => [s['How it ended'], s.Score]));
+  assert.deepEqual(byEnding, { 'Stopped by your team': 2, 'Handed in by the student': 0 });
 });
 
 test('all tests come in one file, without columns for single questions', async () => {
