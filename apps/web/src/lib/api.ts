@@ -208,8 +208,9 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  saveChoice: (data: { sessionId: string; questionId: string; optionIds: string[] }) =>
-    request<{ savedAt: string }>(`/exam/${data.sessionId}/choice`, { method: 'POST', body: JSON.stringify(data) }),
+  // keepalive lets the request finish while the page closes. These requests are always small enough for it.
+  saveChoice: (data: { sessionId: string; questionId: string; optionIds: string[]; explanation: string }) =>
+    request<{ savedAt: string }>(`/exam/${data.sessionId}/choice`, { method: 'POST', body: JSON.stringify(data), keepalive: true }),
 
   saveDraft: (data: { sessionId: string; questionId: string; language: string; sourceCode: string }) => {
     const body = JSON.stringify(data);

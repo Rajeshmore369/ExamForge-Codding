@@ -179,6 +179,13 @@
     -webkit-touch-callout: none;
   }
 
+  /* Without this, an iPhone may not let the candidate type here. */
+  .exam-options textarea {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
+  }
+
   .exam-screen button {
     min-height: 40px;
   }

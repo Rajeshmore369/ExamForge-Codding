@@ -141,8 +141,11 @@ export function saveSubmission(session: ExamSession, submission: Submission) {
   db.examSessions.save(session.id);
 }
 
-/** Saves the chosen options in place of the earlier ones. All correct options and no others give the marks. */
-export function saveChoice(session: ExamSession, question: Question, optionIds: string[]) {
+/**
+ * Saves the chosen options in place of the earlier ones. All correct options and no others give the marks.
+ * The explanation never changes the marks. Leaving it out keeps the earlier one.
+ */
+export function saveChoice(session: ExamSession, question: Question, optionIds: string[], explanation?: string) {
   if (!optionIds.length) {
     delete session.submissions[question.id];
     session.totalScore = sumScores(Object.values(session.submissions));
@@ -158,6 +161,7 @@ export function saveChoice(session: ExamSession, question: Question, optionIds: 
     language: '',
     sourceCode: '',
     selectedOptionIds: optionIds,
+    answerExplanation: (explanation ?? session.submissions[question.id]?.answerExplanation) || undefined,
     status: right ? 'ACCEPTED' : 'WRONG_ANSWER',
     score: right ? question.marks : 0,
     executionMs: 0,

@@ -32,11 +32,11 @@ POST /api/v1/exam/authenticate
 POST /api/v1/exam/precheck
 POST /api/v1/exam/start
 POST /api/v1/exam/:sessionId/draft — saves code as it is typed; graded when the exam ends
-POST /api/v1/exam/:sessionId/choice — saves the chosen options of a multiple choice question; never says whether they are right
+POST /api/v1/exam/:sessionId/choice — saves the chosen options of a multiple choice question, and optionally the candidate's `explanation` of the choice (up to 2,000 characters); never says whether they are right
 POST /api/v1/exam/:sessionId/submissions — `language` is javascript, typescript, python, java, c or cpp
 POST /api/v1/exam/:sessionId/submit
 
-A multiple choice question gives its marks only when all correct options and no others are chosen. Candidates never get the correct options, and the total they see during the exam leaves out multiple choice. The questions of a test cannot change while a candidate is taking it.
+A multiple choice question gives its marks only when all correct options and no others are chosen. The candidate's explanation never changes the marks and is shown to staff in the report. Candidates never get the correct options, and the total they see during the exam leaves out multiple choice. The questions of a test cannot change while a candidate is taking it.
 
 ## Proctoring
 POST /api/v1/proctoring/:sessionId/events — type, optional JPEG and detail; the server sets severity, trust and strikes

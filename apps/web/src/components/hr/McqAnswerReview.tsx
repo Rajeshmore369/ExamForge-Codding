@@ -38,8 +38,17 @@ export const McqAnswerReview: React.FC<{ question: Question; submission?: Submis
           );
         })}
       </div>
-      {!submission && <p style={{ color: 'var(--text-muted)' }}>The candidate did not answer this question.</p>}
-      {question.explanation && <p style={{ color: 'var(--text-secondary)', marginTop: 8 }}>Explanation: {question.explanation}</p>}
+      {!submission ? (
+        <p style={{ color: 'var(--text-muted)' }}>The candidate did not answer this question.</p>
+      ) : submission.answerExplanation ? (
+        <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 'var(--radius-xs)', background: 'var(--tint-info)', border: '1px solid var(--border-color)' }}>
+          <h4 style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Why the candidate chose this</h4>
+          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5 }}>{submission.answerExplanation}</p>
+        </div>
+      ) : (
+        <p style={{ color: 'var(--text-muted)', marginTop: 12 }}>The candidate did not explain this answer.</p>
+      )}
+      {question.explanation && <p style={{ color: 'var(--text-secondary)', marginTop: 8 }}>Why the correct answer is right: {question.explanation}</p>}
     </div>
   );
 };

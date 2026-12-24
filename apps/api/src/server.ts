@@ -59,6 +59,7 @@ import {
   Question,
   CandidateStatus,
   isMcq,
+  MAX_ANSWER_EXPLANATION,
   MAX_STRIKES,
   PROCTORING_CONSENT,
 } from '@platform/shared';
@@ -889,12 +890,13 @@ const wrongQuestionType = (res: Response) =>
 const choiceSchema = z.object({
   questionId: z.string(),
   optionIds: z.array(z.string()).max(20).transform((ids) => [...new Set(ids)]),
+  explanation: z.string().max(MAX_ANSWER_EXPLANATION, 'The explanation is too long').trim().optional(),
 });
 
 app.post('/api/v1/exam/:sessionId/choice', requireExamSession, requireRunningExam, (req: Request, res: Response) => {
   const input = choiceSchema.safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
-  const { questionId, optionIds } = input.data;
+  const { questionId, optionIds, explanation } = input.data;
   const question = examQuestion(res, questionId);
   if (!question) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Question not found' } });
   if (!isMcq(question)) return wrongQuestionType(res);
@@ -904,7 +906,7 @@ app.post('/api/v1/exam/:sessionId/choice', requireExamSession, requireRunningExa
   ) {
     return res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'Choose from the options of this question' } });
   }
-  saveChoice(examSessionOf(res), question, optionIds);
+  saveChoice(examSessionOf(res), question, optionIds, explanation);
   res.json({ data: { savedAt: new Date().toISOString() } });
 });
 

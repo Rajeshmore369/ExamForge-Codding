@@ -158,6 +158,9 @@ export interface Question {
   createdAt: string;
 }
 
+/** The most characters a candidate can write to explain a multiple choice answer. */
+export const MAX_ANSWER_EXPLANATION = 2000;
+
 export const isMcq = (question: Pick<Question, 'type'>) => question.type === 'MCQ';
 
 interface NewQuestionBase {
@@ -283,6 +286,7 @@ export interface Submission {
   language: string; // Empty for multiple choice, like sourceCode
   sourceCode: string;
   selectedOptionIds?: string[]; // Set for multiple choice only
+  answerExplanation?: string; // Why the candidate chose these options, in their own words. It gives no marks.
   status: 'PENDING' | 'ACCEPTED' | 'WRONG_ANSWER' | 'TIME_LIMIT_EXCEEDED' | 'RUNTIME_ERROR';
   score: number;
   executionMs: number;

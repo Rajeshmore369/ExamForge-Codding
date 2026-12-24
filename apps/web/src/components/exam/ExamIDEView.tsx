@@ -632,8 +632,12 @@ export const ExamIDEView: React.FC<ExamIDEViewProps> = ({
             <McqAnswerPanel
               question={currentQuestion}
               chosen={choices.chosenOf(currentQuestion.id)}
+              explanation={choices.explanationOf(currentQuestion.id)}
               unsaved={choices.unsaved}
               onChoose={(optionIds) => choices.choose(currentQuestion.id, optionIds)}
+              onExplain={(text) => choices.explain(currentQuestion.id, text)}
+              explanationRef={editorRef}
+              acceptsChange={proctoring.acceptsChange}
             />
           ) : (
           <>

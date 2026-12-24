@@ -78,6 +78,8 @@ async function enter(assessmentId: string, candidateId: string) {
       return (await call('/exam/start', { sessionId: id }, as)).body.data;
     },
     choose: (questionId: string, optionIds: unknown) => call(`/exam/${id}/choice`, { questionId, optionIds }, as),
+    explain: (questionId: string, optionIds: string[], explanation: unknown) =>
+      call(`/exam/${id}/choice`, { questionId, optionIds, explanation }, as),
     post: (path: string, body: object) => call(`/exam/${id}/${path}`, body, as),
     finish: async () => (await call(`/exam/${id}/submit`, {}, as)).body.data.session,
   };
@@ -180,6 +182,30 @@ test('all correct options and no others give the marks, and the last choice coun
   assert.equal(session.submissions[multiple.id].status, 'ACCEPTED');
   assert.equal(session.submissions[cleared.id], undefined);
   assert.equal((await exam.choose(single.id, ['opt_2'])).body.error.code, 'EXAM_OVER');
+});
+
+test('a candidate can explain a choice, which staff can read and which gives no marks', async () => {
+  const asm = await makeTest([SINGLE, MULTIPLE, { ...SINGLE, description: 'Again?' }]);
+  const [single, multiple, cleared] = asm.questions;
+  const exam = await enter(asm.id, 'cand_6');
+  await exam.start();
+  assert.equal((await exam.explain(single.id, ['opt_1'], 'x'.repeat(2001))).status, 400);
+  assert.equal((await exam.explain(single.id, ['opt_1'], 5)).status, 400);
+  assert.deepEqual(Object.keys((await exam.explain(single.id, ['opt_1'], ' I counted\non my fingers ')).body.data), ['savedAt']);
+  await exam.choose(single.id, ['opt_2']); // Without an explanation, the earlier one stays
+  await exam.explain(multiple.id, ['opt_1', 'opt_3'], 'first thought');
+  await exam.explain(multiple.id, ['opt_1'], '  '); // Taken back
+  await exam.explain(cleared.id, ['opt_2'], 'gone');
+  await exam.explain(cleared.id, [], 'gone');
+
+  const reopened = (await call('/exam/authenticate', { secretCode: exam.secretCode }, '')).body.data;
+  assert.equal(reopened.session.submissions[single.id].answerExplanation, 'I counted\non my fingers');
+  await exam.finish();
+  const { summary, session } = await report('cand_6');
+  assert.equal(session.submissions[single.id].answerExplanation, 'I counted\non my fingers');
+  assert.equal(session.submissions[multiple.id].answerExplanation, undefined);
+  assert.equal(session.submissions[cleared.id], undefined);
+  assert.equal(summary.finalScore, 2); // The marks for the one right choice
 });
 
 test('each question type accepts only its own kind of answer', async () => {
