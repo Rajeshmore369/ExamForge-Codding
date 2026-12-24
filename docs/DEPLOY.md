@@ -119,13 +119,13 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
 - **Neon:** the free plan is enough for the trial. For an exam with hundreds of students, change to the **Launch** plan
   first. On the free plan the database stops when a limit is reached, and answers could then not be saved. Launch has no
   monthly minimum. Set its history window to 1 day, because Neon's history also holds deleted camera pictures.
-- **Resend:** the free plan sends 100 emails a day. Each invitation is one email, and each finished exam sends one to the
-  company address. The Pro plan has no daily limit. An invitation that fails is marked **Not sent** on the Candidates
-  page, with the reason, and **Send again** emails the same code. The Activity page lists every email.
-  To stay free, add everyone with **Add Many** and invite 90 a day, so 400 students need 5 days. Set the exam time in
-  **Tests** before you invite: codes then work until the exam, and not only for 7 days. Do not change the time on the last
-  day, because telling 400 students again also takes 5 days. A second test on the same day needs another email for each
-  student, so use the Pro plan for that month.
+- **Resend:** use a paid plan, such as Pro, for an exam with hundreds of students. Paid plans have no daily limit, but each
+  has a number of emails a month, shown on Resend's Usage page. The free plan sends 100 emails a day. Each invitation is one
+  email, and each finished exam sends one to the company address, so one test for 400 students needs about 800 emails.
+  Invite everyone at once: the emails go out one after another, within Resend's limit of 10 requests a second, so 400 take a
+  few minutes. An invitation that fails is marked **Not sent** on the Candidates page, with the reason, and **Send again**
+  emails the same code. The Activity page lists every email. Do not update the site while emails are being sent: those that
+  wait are then marked **Not sent**.
 
 ## Go-live checklist
 
@@ -161,6 +161,9 @@ It first prints the old version. To go back, run this with that version in place
     cd /opt/examforge && git checkout OLD && cd infra/production/app && docker compose up -d --build --wait
 
 After going back, run `git checkout main` before the next update.
+
+Do not go back to a version before `e9fbf7a` once a later one has run. The database then keeps reports in a new way, and the
+older version cannot save finished exams in it.
 
 ## What was tested
 
