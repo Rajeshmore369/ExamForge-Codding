@@ -10,6 +10,7 @@ import { CandidatesView } from '../components/hr/CandidatesView';
 import { AssessmentsView } from '../components/hr/AssessmentsView';
 import { CandidateReportView } from '../components/hr/CandidateReportView';
 import { FinishedExams, hasFinished } from '../components/hr/FinishedExams';
+import { DownloadReports } from '../components/hr/DownloadReports';
 import { AuditLogsView } from '../components/hr/AuditLogsView';
 import { ExamAuthView } from '../components/exam/ExamAuthView';
 import { ExamPreCheckView } from '../components/exam/ExamPreCheckView';
@@ -402,6 +403,7 @@ export default function Home() {
                         <h1>Reports</h1>
                         <p>Everyone who has finished an exam. Open a report to see the answers and what the camera noticed.</p>
                       </div>
+                      {candidates.some(hasFinished) && <DownloadReports assessments={assessments} />}
                     </header>
                     <section className="sheet">
                       <FinishedExams candidates={candidates.filter(hasFinished)} onOpen={handleSelectCandidateReport} />

@@ -55,6 +55,7 @@ import {
 import { buildQuestion, newQuestionSchema, shortTitle } from './questions';
 import { fromBank, QUESTION_BANK } from './questionBank';
 import { hashPassword, verifyPassword } from './password';
+import { exportReports } from './reportExport';
 import {
   ExamSession,
   Candidate,
@@ -1338,6 +1339,45 @@ app.get('/api/v1/reports/candidates/:id', async (req: Request, res: Response) =>
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'No exam report for this candidate yet' } });
   }
   res.json({ data: { ...report, session: await db.withEvidence(report.session) } });
+});
+
+const exportSchema = z.object({
+  assessmentId: z.string().optional(),
+  timeZone: z.string().max(100).refine(isTimeZone, 'The time zone is not known').default('UTC'),
+});
+
+// The latest report of every student who finished, as one Excel file. Without a test, it covers all of them.
+app.get('/api/v1/reports/export', async (req: Request, res: Response) => {
+  const input = exportSchema.safeParse(req.query);
+  if (!input.success) return invalidInput(res, input.error);
+  const { assessmentId, timeZone } = input.data;
+  const asm = assessmentId === undefined ? undefined : owned(res, db.assessments, assessmentId);
+  if (assessmentId !== undefined && !asm) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  }
+  const { user, company } = staffOf(res);
+  const reports = Array.from(db.candidateReports.values()).filter(
+    (r) => r.candidate.companyId === company.id && (!asm || r.assessment.id === asm.id),
+  );
+  if (!reports.length) {
+    return res.status(404).json({
+      error: { code: 'NO_REPORT', message: asm ? 'Nobody has finished this test yet' : 'Nobody has finished an exam yet' },
+    });
+  }
+  const file = await exportReports(reports, timeZone);
+  db.addAuditLog({
+    companyId: company.id,
+    userName: user.name,
+    action: 'DOWNLOADED_REPORTS',
+    entityType: 'Assessment',
+    entityId: asm?.id,
+    details: `Downloaded ${reports.length} ${reports.length === 1 ? 'report' : 'reports'}: ${asm?.title ?? 'all tests'}`,
+    createdAt: new Date().toISOString(),
+  });
+  res
+    .set('Cache-Control', 'no-store')
+    .attachment('exam-reports.xlsx') // Also sets the content type
+    .send(Buffer.from(file));
 });
 
 // Marks for one written answer. They can be changed later.

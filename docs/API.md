@@ -60,4 +60,4 @@ Candidates can use a phone, unless `phonesAllowed` is false on the test (`PATCH 
 ## Reports
 GET /api/v1/reports/candidates/:id
 POST /api/v1/reports/candidates/:id/marks — `questionId` and `score` for one written answer, in whole or half marks
-GET /api/v1/reports/assessments/:id
+GET /api/v1/reports/export — an Excel file with the latest report of every student who finished; `assessmentId` limits it to one test, `timeZone` (such as `Asia/Kolkata`) sets the clock for its times
