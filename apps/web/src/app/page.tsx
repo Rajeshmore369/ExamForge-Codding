@@ -334,6 +334,10 @@ export default function Home() {
                   await api.setPhonesAllowed(asmId, allowed);
                   await loadData();
                 }}
+                onSetSchedule={async (asmId, schedule) => {
+                  await api.setSchedule(asmId, schedule);
+                  await loadData();
+                }}
                 onRemoveQuestion={async (asmId, qId) => {
                   await api.removeQuestion(asmId, qId);
                   loadData();

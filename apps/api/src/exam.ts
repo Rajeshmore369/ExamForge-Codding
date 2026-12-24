@@ -10,7 +10,7 @@ import type {
   Submission,
   TestCaseResult,
 } from '@platform/shared';
-import { typeOfQuestion } from '@platform/shared';
+import { scheduleFor, typeOfQuestion } from '@platform/shared';
 import { db } from './db';
 import { emails, sendEmail } from './email';
 import { closeMonitoring } from './proctoring';
@@ -34,8 +34,27 @@ function newAccessCode(): string {
   return `CODE-${group()}-${group()}-${group()}`;
 }
 
+const invitationExpiry = () => new Date(Date.now() + INVITATION_DAYS * 86_400_000).toISOString();
+
+/** Until when the exam can be started with this code. */
+export const codeWorksUntil = (assignment: AssessmentCandidate, assessment: Assessment): string =>
+  scheduleFor(assignment, assessment)?.lastStartAt ?? assignment.expiresAt!;
+
+/** Changes when a test opens. Exams that have started are not affected. */
+export function setSchedule(assessment: Assessment, schedule: Assessment['schedule']) {
+  if (assessment.schedule && !schedule) {
+    // Codes sent long before a scheduled exam may be older than 7 days, and would stop working at this moment.
+    for (const { assignment } of db.candidates.values()) {
+      if (assignment?.assessmentId !== assessment.id || assignment.anyTime || sessionFor(assignment)?.startedAt) continue;
+      assignment.expiresAt = invitationExpiry();
+      db.assignments.save(assignment.id);
+    }
+  }
+  assessment.schedule = schedule;
+}
+
 /** Gives the candidate a new attempt. Any earlier code stops working and an unfinished attempt is cancelled. */
-export function issueAssignment(candidate: Candidate, assessment: Assessment): AssessmentCandidate & { expiresAt: string } {
+export function issueAssignment(candidate: Candidate, assessment: Assessment, anyTime = false): AssessmentCandidate {
   const previous = candidate.assignment;
   if (previous) {
     const session = sessionFor(previous);
@@ -45,8 +64,7 @@ export function issueAssignment(candidate: Candidate, assessment: Assessment): A
     }
   }
 
-  const now = Date.now();
-  const assignment = {
+  const assignment: AssessmentCandidate = {
     id: `asgn_${randomUUID()}`,
     assessmentId: assessment.id,
     assessmentTitle: assessment.title,
@@ -54,9 +72,10 @@ export function issueAssignment(candidate: Candidate, assessment: Assessment): A
     candidateName: candidate.name,
     candidateEmail: candidate.email,
     secretCode: newAccessCode(),
-    state: 'INVITED' as const,
-    scheduledAt: new Date(now).toISOString(),
-    expiresAt: new Date(now + INVITATION_DAYS * 86_400_000).toISOString(),
+    state: 'INVITED',
+    scheduledAt: new Date().toISOString(),
+    expiresAt: invitationExpiry(),
+    ...(anyTime && { anyTime }),
   };
   db.assignments.set(assignment.id, assignment);
   candidate.assignment = assignment;

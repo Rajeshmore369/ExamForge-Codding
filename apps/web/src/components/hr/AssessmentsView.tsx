@@ -2,11 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, Clock, Award, Layers, ChevronDown, ChevronUp, Trash2, BookOpen, X } from 'lucide-react';
-import { Assessment, isMcq, isWritten, Job, NewAssessment, NewQuestion, QuestionBank } from '@platform/shared';
+import { Assessment, ExamSchedule, isMcq, isWritten, Job, NewAssessment, NewQuestion, QuestionBank } from '@platform/shared';
 import { api } from '../../lib/api';
 import { QuestionText } from '../QuestionText';
 import { QuestionBankModal } from './QuestionBankModal';
 import { QuestionFormModal } from './QuestionFormModal';
+import { draftOf, ScheduleEditor, ScheduleFields, scheduleOf } from './ScheduleEditor';
 import { countTypes, errorText, FormError, TypeBadge } from './studioForm';
 
 interface AssessmentsViewProps {
@@ -16,6 +17,7 @@ interface AssessmentsViewProps {
   onAddQuestion: (assessmentId: string, q: NewQuestion) => Promise<void>;
   onAddFromBank: (assessmentId: string, questionIds: string[]) => Promise<void>;
   onSetPhonesAllowed: (assessmentId: string, allowed: boolean) => Promise<void>;
+  onSetSchedule: (assessmentId: string, schedule: ExamSchedule | null) => Promise<void>;
   onRemoveQuestion?: (assessmentId: string, questionId: string) => Promise<void>;
 }
 
@@ -38,6 +40,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   onAddQuestion,
   onAddFromBank,
   onSetPhonesAllowed,
+  onSetSchedule,
   onRemoveQuestion,
 }) => {
   const [selectedAsmId, setSelectedAsmId] = useState(assessments[0]?.id || '');
@@ -55,6 +58,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [jobId, setJobId] = useState(jobs[0]?.id || '');
 
   const [phonesAllowed, setPhonesAllowed] = useState(true);
+  const [schedule, setSchedule] = useState(draftOf());
   const [savingPhones, setSavingPhones] = useState(false);
   const [templateId, setTemplateId] = useState('');
 
@@ -85,6 +89,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         jobId,
         questionBankIds: template?.questionIds ?? [],
         phonesAllowed,
+        schedule: scheduleOf(schedule),
       });
       setSelectedAsmId(created.id);
       setShowCreateAsmModal(false);
@@ -92,6 +97,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
       setAsmDesc('');
       setTemplateId('');
       setPhonesAllowed(true);
+      setSchedule(draftOf());
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -277,6 +283,12 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   </span>
                 </div>
                 <AllowPhones checked={currentAsm.phonesAllowed !== false} disabled={savingPhones} onChange={(allowed) => void handleSetPhones(allowed)} />
+                <ScheduleEditor
+                  key={currentAsm.id}
+                  schedule={currentAsm.schedule}
+                  durationMinutes={currentAsm.durationMinutes}
+                  onSave={(next) => onSetSchedule(currentAsm.id, next)}
+                />
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
@@ -629,6 +641,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             style={{
               width: '100%',
               maxWidth: 540,
+              maxHeight: '100%',
+              overflowY: 'auto',
               borderRadius: 'var(--radius-md)',
               padding: 24,
               border: '1px solid var(--border-color)',
@@ -789,6 +803,15 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <ScheduleFields draft={schedule} onChange={setSchedule} />
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  {schedule.opensAt
+                    ? 'Invite students before this time. The test opens by itself.'
+                    : 'Leave the date empty if students may start as soon as they have their code.'}
+                </p>
               </div>
 
               <AllowPhones checked={phonesAllowed} disabled={loading} onChange={setPhonesAllowed} />

@@ -27,6 +27,7 @@ import {
   candidateSession,
   candidateSubmission,
   candidateTotal,
+  codeWorksUntil,
   endExam,
   evaluateExclusively,
   finishIfExpired,
@@ -38,6 +39,7 @@ import {
   markWrittenAnswer,
   scoreAnswer,
   sessionFor,
+  setSchedule,
   startExpiryCheck,
 } from './exam';
 import {
@@ -58,8 +60,12 @@ import {
   Company,
   Job,
   Assessment,
+  AssessmentCandidate,
+  ExamSchedule,
   Question,
   CandidateStatus,
+  formatExamTime,
+  scheduleFor,
   isMcq,
   isWritten,
   typeOfQuestion,
@@ -578,10 +584,34 @@ function chooseFromBank(res: Response, ids: string[]) {
 const notInBank = (res: Response) =>
   res.status(400).json({ error: { code: 'INVALID_INPUT', message: 'A question is not in the question bank' } });
 
+const isTimeZone = (name: string) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat('en', { timeZone: name }));
+  } catch {
+    return false;
+  }
+};
+const LONGEST_SCHEDULE_MS = 366 * 24 * 60 * MINUTE;
+const examTime = z.iso.datetime({ offset: true, error: 'Choose a date and a time' }).transform((time) => new Date(time).toISOString());
+const scheduleSchema = z
+  .strictObject({
+    opensAt: examTime,
+    lastStartAt: examTime,
+    timeZone: z.string().max(100).refine(isTimeZone, 'The time zone is not known'),
+  })
+  .refine((s) => s.lastStartAt > s.opensAt, 'The last time to start must be after the test opens')
+  .refine((s) => Date.parse(s.lastStartAt) > Date.now(), 'This time has already passed')
+  .refine((s) => Date.parse(s.lastStartAt) < Date.now() + LONGEST_SCHEDULE_MS, 'Choose a time within the next year');
+const inWords = (schedule: ExamSchedule | undefined) =>
+  schedule
+    ? `Opens ${formatExamTime(schedule.opensAt, schedule.timeZone)}, last start ${formatExamTime(schedule.lastStartAt, schedule.timeZone)}`
+    : 'Open at any time';
+
 const assessmentQuestionsSchema = z.object({
   questions: z.array(newQuestionSchema).max(100).optional(),
   questionBankIds: bankIdsSchema.optional(),
   phonesAllowed: z.boolean().default(true),
+  schedule: scheduleSchema.nullish(),
 });
 
 app.post('/api/v1/assessments', (req: Request, res: Response) => {
@@ -611,6 +641,7 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
     jobTitle: job?.title,
     questions: chosen?.map((q, i) => buildQuestion(q, i + 1)) ?? ownedList(res, db.assessments).flatMap((a) => a.questions).slice(0, 2),
     phonesAllowed: input.data.phonesAllowed,
+    schedule: input.data.schedule ?? undefined,
     rules: [
       'Webcam & microphone required',
       'Tab switching is recorded',
@@ -638,10 +669,16 @@ app.post('/api/v1/assessments', (req: Request, res: Response) => {
 app.patch('/api/v1/assessments/:id', (req: Request, res: Response) => {
   const asm = owned(res, db.assessments, getParam(req.params.id));
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
-  const input = z.strictObject({ phonesAllowed: z.boolean() }).safeParse(req.body);
+  const input = z
+    .strictObject({ phonesAllowed: z.boolean().optional(), schedule: scheduleSchema.nullable().optional() })
+    .refine((change) => Object.keys(change).length > 0, 'There is nothing to change')
+    .safeParse(req.body);
   if (!input.success) return invalidInput(res, input.error);
+  const { phonesAllowed, schedule } = input.data;
   const now = new Date().toISOString();
-  Object.assign(asm, input.data, { updatedAt: now });
+  if (phonesAllowed !== undefined) asm.phonesAllowed = phonesAllowed;
+  if (schedule !== undefined) setSchedule(asm, schedule ?? undefined);
+  asm.updatedAt = now;
   db.assessments.save(asm.id);
 
   db.addAuditLog({
@@ -650,7 +687,10 @@ app.patch('/api/v1/assessments/:id', (req: Request, res: Response) => {
     action: 'UPDATED_ASSESSMENT',
     entityType: 'Assessment',
     entityId: asm.id,
-    details: `Phones ${asm.phonesAllowed ? 'allowed' : 'not allowed'}: ${asm.title}`,
+    details: [
+      ...(phonesAllowed === undefined ? [] : [`Phones ${phonesAllowed ? 'allowed' : 'not allowed'}`]),
+      ...(schedule === undefined ? [] : [inWords(asm.schedule)]),
+    ].join('. ') + `: ${asm.title}`,
     createdAt: now,
   });
   res.json({ data: asm });
@@ -734,7 +774,7 @@ const toCandidate = (candidate: Candidate) => ({
 const invitationTo = (
   candidate: Candidate,
   assessment: Assessment,
-  { secretCode, expiresAt }: { secretCode: string; expiresAt: string },
+  assignment: AssessmentCandidate,
   company: Company,
 ) => ({
   candidateName: candidate.name,
@@ -742,14 +782,17 @@ const invitationTo = (
   assessmentTitle: assessment.title,
   durationMinutes: assessment.durationMinutes,
   phonesAllowed: assessment.phonesAllowed !== false,
-  secretCode,
-  expiresAt,
+  secretCode: assignment.secretCode,
+  expiresAt: codeWorksUntil(assignment, assessment),
+  schedule: scheduleFor(assignment, assessment),
 });
 
-/** Emails the code and keeps the result with it, so that staff see which invitations failed. */
-function sendInvitation(candidate: Candidate, assignment: NonNullable<Candidate['assignment']>, content: ReturnType<typeof emails.invitation>) {
+/** Emails the code and keeps the result with it, so that staff see which invitations failed or name an old exam time. */
+function sendInvitation(candidate: Candidate, assessment: Assessment, assignment: AssessmentCandidate, company: Company, kind: 'invitation' | 'reExam') {
+  const schedule = scheduleFor(assignment, assessment);
+  const content = emails[kind](invitationTo(candidate, assessment, assignment, company));
   const record = (state: 'SENDING' | 'SENT' | 'NOT_SENT', problem?: string) => {
-    assignment.invitation = { state, problem, at: new Date().toISOString() };
+    assignment.invitation = { state, problem, at: new Date().toISOString(), schedule };
     // The demo reset may have removed it meanwhile.
     if (db.assignments.get(assignment.id) === assignment) db.assignments.save(assignment.id);
   };
@@ -757,11 +800,17 @@ function sendInvitation(candidate: Candidate, assignment: NonNullable<Candidate[
   sendEmail(toCandidate(candidate), content, (problem) => record(problem ? 'NOT_SENT' : 'SENT', problem));
 }
 
+const hasClosed = (schedule: ExamSchedule | undefined) => Boolean(schedule) && Date.now() >= Date.parse(schedule!.lastStartAt);
+
 // Gives each candidate a new secret code and emails it
 app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) => {
   const asmId = getParam(req.params.id);
   const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  if (hasClosed(asm.schedule)) {
+    const message = 'The exam time of this test has passed. Set a new time in Tests first, then invite.';
+    return res.status(409).json({ error: { code: 'EXAM_CLOSED', message } });
+  }
 
   const { candidateIds } = req.body;
   const ids: string[] = Array.isArray(candidateIds) ? candidateIds : [];
@@ -774,7 +823,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     const assignment = issueAssignment(candidate, asm);
     assignments.push(assignment);
 
-    sendInvitation(candidate, assignment, emails.invitation(invitationTo(candidate, asm, assignment, staffOf(res).company)));
+    sendInvitation(candidate, asm, assignment, staffOf(res).company, 'invitation');
   }
 
   db.addAuditLog({
@@ -790,7 +839,8 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
   res.json({ data: assignments });
 });
 
-// Emails the same code again to candidates who have not started. Only an expired code is replaced by a new one.
+// Emails the same code again to candidates who have not started, with the exam time as it is now. Only an expired code is
+// replaced by a new one. Nobody is invited to a test whose time has passed.
 const sendAgainSchema = z.object({ candidateIds: z.array(z.string()).min(1).max(1000) });
 
 app.post('/api/v1/candidates/send-again', (req: Request, res: Response) => {
@@ -806,12 +856,10 @@ app.post('/api/v1/candidates/send-again', (req: Request, res: Response) => {
     const asm = current && owned(res, db.assessments, current.assessmentId);
     if (!candidate || !current || !asm || current.invitation?.state === 'SENDING') continue;
     if (candidate.status !== 'INVITED' || sessionFor(current)?.startedAt) continue;
+    if (hasClosed(scheduleFor(current, asm))) continue;
 
-    const { secretCode, expiresAt } = current;
-    const works = expiresAt && Date.now() < Date.parse(expiresAt);
-    const code = works ? { secretCode, expiresAt } : issueAssignment(candidate, asm);
-    // A new code comes with a new assignment.
-    sendInvitation(candidate, candidate.assignment!, emails.invitation(invitationTo(candidate, asm, code, company)));
+    const works = Date.now() < Date.parse(codeWorksUntil(current, asm));
+    sendInvitation(candidate, asm, works ? current : issueAssignment(candidate, asm, current.anyTime), company, 'invitation');
     sending++;
   }
 
@@ -832,6 +880,25 @@ app.post('/api/v1/candidates/send-again', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // Candidate Exam Lifecycle
 // ----------------------------------------------------
+
+/**
+ * Refuses an exam that cannot start now because of its schedule. Returns undefined when it can. The browser counts down
+ * with these times. The questions are not sent before the test opens.
+ */
+function outsideSchedule(res: Response, assignment: AssessmentCandidate, assessment: Assessment) {
+  const schedule = scheduleFor(assignment, assessment);
+  if (!schedule) return undefined;
+  const { opensAt, lastStartAt, timeZone } = schedule;
+  const now = Date.now();
+  if (now < Date.parse(opensAt)) {
+    const message = `This test opens on ${formatExamTime(opensAt, timeZone)}. Your code works from then on.`;
+    const details = { title: assessment.title, opensAt, lastStartAt, serverTime: new Date(now).toISOString() };
+    return res.status(403).json({ error: { code: 'EXAM_NOT_OPEN', message, details } });
+  }
+  if (!hasClosed(schedule)) return undefined;
+  const message = `The last time to start this test was ${formatExamTime(lastStartAt, timeZone)}. Contact the people who invited you.`;
+  return res.status(403).json({ error: { code: 'EXAM_CLOSED', message } });
+}
 
 // Step 1: Candidate Authenticate with Secret Code & Email
 app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
@@ -862,8 +929,16 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
     return noPhones(res);
   }
   if (session) finishIfExpired(session);
-  if (!session?.startedAt && assignment.expiresAt && Date.now() >= Date.parse(assignment.expiresAt)) {
-    return res.status(404).json({ error: { code: 'INVALID_CODE', message: 'Secret exam code not found or expired.' } });
+  if (!session?.startedAt) {
+    const refused = outsideSchedule(res, assignment, assessment);
+    if (refused) {
+      examCodeByIp.release(ip);
+      return refused;
+    }
+    const until = codeWorksUntil(assignment, assessment);
+    if (until && Date.now() >= Date.parse(until)) {
+      return res.status(404).json({ error: { code: 'INVALID_CODE', message: 'Secret exam code not found or expired.' } });
+    }
   }
   if (!session) {
     const sessionId = `sess_${randomUUID()}`;
@@ -957,6 +1032,11 @@ app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response)
 
   // The deadline is set once. Starting again returns the exam that is already running.
   if (session.state === 'READY') {
+    // Staff may have moved the exam, or the last time to start may have passed during the device check.
+    const assigned = db.assignments.get(session.assignmentId);
+    const refused = assigned && outsideSchedule(res, assigned, db.assessments.get(session.assessmentId)!);
+    if (refused) return refused;
+
     const now = Date.now();
     session.state = 'IN_PROGRESS';
     session.startedAt = new Date(now).toISOString();
@@ -1261,9 +1341,10 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
   if (status && (status !== previous?.status || previous.updatedBy === AUTO_EVALUATOR)) {
     const names = { candidateName: cand.name, companyName: company.name, jobTitle: cand.jobTitle || 'Software Engineer' };
     if (status === 'RE_EXAM_REQUESTED') {
-      const asm = report.assessment;
-      const assignment = issueAssignment(cand, asm);
-      sendInvitation(cand, assignment, emails.reExam(invitationTo(cand, asm, assignment, company)));
+      const asm = db.assessments.get(report.assessment.id) ?? report.assessment;
+      // The others have already taken the test at its time, so this person can start at any time.
+      const opened = Boolean(asm.schedule) && Date.now() >= Date.parse(asm.schedule!.opensAt);
+      sendInvitation(cand, asm, issueAssignment(cand, asm, opened), company, 'reExam');
     } else if (status === 'REJECTED') {
       cand.status = 'REJECTED';
       db.candidates.save(cand.id);

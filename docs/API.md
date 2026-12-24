@@ -27,7 +27,7 @@ POST /api/v1/assessments/:id/questions — `type` is `MCQ`, `CODING` or `WRITTEN
 POST /api/v1/assessments/:id/questions/from-bank — `ids` from the question bank
 DELETE /api/v1/assessments/:id/questions/:questionId
 POST /api/v1/assessments/:id/assign
-POST /api/v1/assessments/:id/schedule
+PATCH /api/v1/assessments/:id — `phonesAllowed`, `schedule` or both
 
 ## Candidate exam
 POST /api/v1/exam/authenticate
@@ -47,6 +47,8 @@ POST /api/v1/proctoring/:sessionId/heartbeat — every 10 seconds; time without 
 GET /api/v1/proctoring/:sessionId/timeline
 
 Five strikes end the exam. Only events the browser knows for certain give a strike: leaving the page, outside paste or copy, developer tools, and a camera or microphone that stops. Face and voice signals can be wrong, so they only lower the trust score, up to a limit, for a person to review. All of these signals come from the candidate's own browser and can be forged. An event can carry an `eventId` (a UUID), and the same `eventId` counts once.
+
+A test with a `schedule` (`opensAt`, `lastStartAt`, `timeZone`) can be started only between the two times. Before that, a right code gets `403 EXAM_NOT_OPEN` with the times and the server's clock, but no questions. Afterwards it gets `403 EXAM_CLOSED`. Everyone has the full time limit from their own start. Codes for such a test work until `lastStartAt` instead of 7 days, also when the schedule is changed after the invitation. `schedule: null` removes it and gives waiting candidates 7 more days. A new attempt that staff grant after the test has opened can be started at any time.
 
 Candidates can use a phone, unless `phonesAllowed` is false on the test (`PATCH /api/v1/assessments/{id}`). Then phones and tablets get `403 PHONE_NOT_ALLOWED`. The browser says what it is, so this can be got around. Leaving the page, which includes answering a call or locking the screen, is one strike there too, and the camera gets a few seconds to come back afterwards. On touch screens, losing focus counts after 2 seconds instead of 0.3, because brushing the notification bar takes focus. A phone keyboard's own paste button sends no paste event, so only pastes over 80 characters are noticed. The report says when a phone was used.
 
