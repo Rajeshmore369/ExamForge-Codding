@@ -2,7 +2,7 @@
 
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_STRIKES, ProctoringEventType, ProctoringSession } from '@platform/shared';
-import { api, ApiError, ProctoringDetail } from '../../lib/api';
+import { api, ApiError, EXAM_OVER_EVENT, ProctoringDetail } from '../../lib/api';
 import { isTouchDevice } from '../../lib/device';
 import { ClientProctoringEngine, ProctoringTelemetry } from '../../lib/proctoringEngine';
 
@@ -162,6 +162,13 @@ export function useProctoring({ sessionId, initial, videoRef, editorRef, beforeR
       stop();
     };
   }, [sessionId, videoRef, report, flush, handleStatus, stop]);
+
+  // Someone who is typing learns from the next save that staff stopped the exam. The heartbeat tells the others.
+  useEffect(() => {
+    const onExamOver = () => void (stopped.current || callbacks.current.onOver());
+    window.addEventListener(EXAM_OVER_EVENT, onExamOver);
+    return () => window.removeEventListener(EXAM_OVER_EVENT, onExamOver);
+  }, []);
 
   // Leaving the page
   const connectingRef = useRef(connecting);

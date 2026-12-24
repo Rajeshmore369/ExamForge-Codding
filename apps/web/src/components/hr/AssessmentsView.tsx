@@ -8,11 +8,17 @@ import { QuestionText } from '../QuestionText';
 import { QuestionBankModal } from './QuestionBankModal';
 import { QuestionFormModal } from './QuestionFormModal';
 import { draftOf, ScheduleEditor, ScheduleFields, scheduleOf } from './ScheduleEditor';
+import { StopTest } from './StopExam';
 import { countTypes, errorText, FormError, TypeBadge } from './studioForm';
 
 interface AssessmentsViewProps {
   assessments: Assessment[];
   jobs: Job[];
+  /** How many candidates are taking a test now. */
+  takingNow: (assessmentId: string) => number;
+  /** Left out for people who may not stop an exam. */
+  onStop?: (assessmentId: string) => Promise<number>;
+  onReopen: (assessmentId: string) => Promise<void>;
   onCreateAssessment: (asm: NewAssessment) => Promise<Assessment>;
   onAddQuestion: (assessmentId: string, q: NewQuestion) => Promise<void>;
   onAddFromBank: (assessmentId: string, questionIds: string[]) => Promise<void>;
@@ -36,6 +42,9 @@ const AllowPhones: React.FC<{ checked: boolean; disabled: boolean; onChange: (al
 export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   assessments,
   jobs,
+  takingNow,
+  onStop,
+  onReopen,
   onCreateAssessment,
   onAddQuestion,
   onAddFromBank,
@@ -288,6 +297,14 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   schedule={currentAsm.schedule}
                   durationMinutes={currentAsm.durationMinutes}
                   onSave={(next) => onSetSchedule(currentAsm.id, next)}
+                />
+                <StopTest
+                  key={`stop-${currentAsm.id}`}
+                  title={currentAsm.title}
+                  stoppedAt={currentAsm.stoppedAt}
+                  taking={takingNow(currentAsm.id)}
+                  onStop={onStop && (() => onStop(currentAsm.id))}
+                  onReopen={() => onReopen(currentAsm.id)}
                 />
               </div>
 

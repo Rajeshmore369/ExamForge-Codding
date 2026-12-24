@@ -28,6 +28,9 @@ POST /api/v1/assessments/:id/questions/from-bank — `ids` from the question ban
 DELETE /api/v1/assessments/:id/questions/:questionId
 POST /api/v1/assessments/:id/assign
 PATCH /api/v1/assessments/:id — `phonesAllowed`, `schedule` or both
+POST /api/v1/assessments/:id/stop — ends the exam for everyone taking the test and lets nobody else start; answers `stopped`, the number of exams it ended
+POST /api/v1/assessments/:id/reopen — lets candidates start again; ended exams stay ended
+POST /api/v1/candidates/:id/stop-exam — ends the running exam of one candidate
 
 ## Candidate exam
 POST /api/v1/exam/authenticate
@@ -49,6 +52,8 @@ GET /api/v1/proctoring/:sessionId/timeline
 Five strikes end the exam. Only events the browser knows for certain give a strike: leaving the page, outside paste or copy, developer tools, and a camera or microphone that stops. Face and voice signals can be wrong, so they only lower the trust score, up to a limit, for a person to review. All of these signals come from the candidate's own browser and can be forged. An event can carry an `eventId` (a UUID), and the same `eventId` counts once.
 
 A test with a `schedule` (`opensAt`, `lastStartAt`, `timeZone`) can be started only between the two times. Before that, a right code gets `403 EXAM_NOT_OPEN` with the times and the server's clock, but no questions. Afterwards it gets `403 EXAM_CLOSED`. Everyone has the full time limit from their own start. Codes for such a test work until `lastStartAt` instead of 7 days, also when the schedule is changed after the invitation. `schedule: null` removes it and gives waiting candidates 7 more days. A new attempt that staff grant after the test has opened can be started at any time.
+
+Administrators and HR managers can stop a test. Running exams end at that moment with the answers saved so far and are graded as at the deadline. Codes given before then get `403 EXAM_STOPPED`, also when the schedule is changed, until the test is reopened. A new attempt that staff grant after the stop can be started. A stopped exam has `endedByStaff`, and the audit log names who stopped it.
 
 Candidates can use a phone, unless `phonesAllowed` is false on the test (`PATCH /api/v1/assessments/{id}`). Then phones and tablets get `403 PHONE_NOT_ALLOWED`. The browser says what it is, so this can be got around. Leaving the page, which includes answering a call or locking the screen, is one strike there too, and the camera gets a few seconds to come back afterwards. On touch screens, losing focus counts after 2 seconds instead of 0.3, because brushing the notification bar takes focus. A phone keyboard's own paste button sends no paste event, so only pastes over 80 characters are noticed. The report says when a phone was used.
 

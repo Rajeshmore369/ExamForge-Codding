@@ -31,6 +31,8 @@ export interface StaffSession {
 
 /** Fired when a staff request is refused because the session has ended. */
 export const SIGNED_OUT_EVENT = 'staff-signed-out';
+/** Fired when the server refuses an answer because the exam has ended, for example because staff stopped it. */
+export const EXAM_OVER_EVENT = 'exam-over';
 const CANDIDATE_OR_AUTH_PATH = /^\/(auth|exam|proctoring)\//;
 
 /** The API answered, but refused the request. A lost connection gives another kind of error. */
@@ -73,6 +75,7 @@ async function send(endpoint: string, options?: RequestInit): Promise<Response> 
         window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
       }
       const errJson = await res.json().catch(() => ({}));
+      if (errJson?.error?.code === 'EXAM_OVER') window.dispatchEvent(new Event(EXAM_OVER_EVENT));
       throw new ApiError(
         errJson?.error?.message || `API error (${res.status}): ${res.statusText}`,
         res.status,
@@ -147,6 +150,10 @@ export const api = {
   /** Null opens the test at any time. */
   setSchedule: (id: string, schedule: ExamSchedule | null) =>
     request<Assessment>(`/assessments/${id}`, { method: 'PATCH', body: JSON.stringify({ schedule }) }),
+  /** Ends the exam for everyone who is taking this test, and lets nobody else start. */
+  stopTest: (id: string) => request<{ assessment: Assessment; stopped: number }>(`/assessments/${id}/stop`, { method: 'POST' }),
+  reopenTest: (id: string) => request<Assessment>(`/assessments/${id}/reopen`, { method: 'POST' }),
+  stopExamOf: (candidateId: string) => request<{ stopped: number }>(`/candidates/${candidateId}/stop-exam`, { method: 'POST' }),
   deleteAssessment: (id: string) =>
     request<{ success: boolean }>(`/assessments/${id}`, { method: 'DELETE' }),
   addQuestion: (assessmentId: string, question: NewQuestion) =>

@@ -41,6 +41,7 @@ import {
   sessionFor,
   setSchedule,
   startExpiryCheck,
+  stopExams,
 } from './exam';
 import {
   heartbeatSchema,
@@ -69,6 +70,7 @@ import {
   scheduleFor,
   isMcq,
   isWritten,
+  isStoppedFor,
   typeOfQuestion,
   MAX_WRITTEN_ANSWER,
   MAX_ANSWER_EXPLANATION,
@@ -697,6 +699,72 @@ app.patch('/api/v1/assessments/:id', (req: Request, res: Response) => {
   res.json({ data: asm });
 });
 
+const exams = (count: number) => `${count} running ${count === 1 ? 'exam' : 'exams'}`;
+
+// Ends the exam for everyone who is taking this test, and lets nobody else start. It can be repeated.
+app.post('/api/v1/assessments/:id/stop', managers, (req: Request, res: Response) => {
+  const asm = owned(res, db.assessments, getParam(req.params.id));
+  if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  const now = new Date().toISOString();
+  asm.stoppedAt = now;
+  asm.updatedAt = now;
+  db.assessments.save(asm.id);
+  const stopped = stopExams(Array.from(db.examSessions.values()).filter((s) => s.assessmentId === asm.id)).length;
+
+  db.addAuditLog({
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
+    action: 'STOPPED_EXAM',
+    entityType: 'Assessment',
+    entityId: asm.id,
+    details: `Stopped the test and ended ${exams(stopped)}: ${asm.title}`,
+    createdAt: now,
+  });
+  res.json({ data: { assessment: asm, stopped } });
+});
+
+// Lets candidates start again. Exams that were ended stay ended.
+app.post('/api/v1/assessments/:id/reopen', managers, (req: Request, res: Response) => {
+  const asm = owned(res, db.assessments, getParam(req.params.id));
+  if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  if (asm.stoppedAt) {
+    const now = new Date().toISOString();
+    asm.stoppedAt = undefined;
+    asm.updatedAt = now;
+    db.assessments.save(asm.id);
+    db.addAuditLog({
+      companyId: staffOf(res).company.id,
+      userName: staffOf(res).user.name,
+      action: 'REOPENED_TEST',
+      entityType: 'Assessment',
+      entityId: asm.id,
+      details: `Let students start the test again: ${asm.title}`,
+      createdAt: now,
+    });
+  }
+  res.json({ data: asm });
+});
+
+// Ends the exam of one candidate. The others go on.
+app.post('/api/v1/candidates/:id/stop-exam', managers, (req: Request, res: Response) => {
+  const candidate = owned(res, db.candidates, req.params.id);
+  if (!candidate) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Candidate not found' } });
+  const session = candidate.assignment && sessionFor(candidate.assignment);
+  if (!session || !stopExams([session]).length) {
+    return res.status(409).json({ error: { code: 'EXAM_NOT_RUNNING', message: `${candidate.name} is not taking an exam now` } });
+  }
+  db.addAuditLog({
+    companyId: staffOf(res).company.id,
+    userName: staffOf(res).user.name,
+    action: 'STOPPED_EXAM',
+    entityType: 'Candidate',
+    entityId: candidate.id,
+    details: `Stopped the exam of ${candidate.name}: ${session.assessmentTitle}`,
+    createdAt: new Date().toISOString(),
+  });
+  res.json({ data: { stopped: 1 } });
+});
+
 // The questions of a running exam stay as they are, so every candidate is scored on the test they were given.
 const isBeingTaken = (asm: Assessment) =>
   Array.from(db.examSessions.values()).some(
@@ -808,6 +876,10 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
   const asmId = getParam(req.params.id);
   const asm = owned(res, db.assessments, asmId);
   if (!asm) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Assessment not found' } });
+  if (asm.stoppedAt) {
+    const message = 'This test is stopped. Let students start it again in Tests first, then invite.';
+    return res.status(409).json({ error: { code: 'EXAM_STOPPED', message } });
+  }
   if (hasClosed(asm.schedule)) {
     const message = 'The exam time of this test has passed. Set a new time in Tests first, then invite.';
     return res.status(409).json({ error: { code: 'EXAM_CLOSED', message } });
@@ -857,7 +929,7 @@ app.post('/api/v1/candidates/send-again', (req: Request, res: Response) => {
     const asm = current && owned(res, db.assessments, current.assessmentId);
     if (!candidate || !current || !asm || current.invitation?.state === 'SENDING') continue;
     if (candidate.status !== 'INVITED' || sessionFor(current)?.startedAt) continue;
-    if (hasClosed(scheduleFor(current, asm))) continue;
+    if (isStoppedFor(current, asm) || hasClosed(scheduleFor(current, asm))) continue;
 
     const works = Date.now() < Date.parse(codeWorksUntil(current, asm));
     sendInvitation(candidate, asm, works ? current : issueAssignment(candidate, asm, current.anyTime), company, 'invitation');
@@ -883,10 +955,14 @@ app.post('/api/v1/candidates/send-again', (req: Request, res: Response) => {
 // ----------------------------------------------------
 
 /**
- * Refuses an exam that cannot start now because of its schedule. Returns undefined when it can. The browser counts down
+ * Refuses an exam that cannot start now, because staff stopped the test or because of its schedule. Returns undefined when it can. The browser counts down
  * with these times. The questions are not sent before the test opens.
  */
-function outsideSchedule(res: Response, assignment: AssessmentCandidate, assessment: Assessment) {
+function cannotStartNow(res: Response, assignment: AssessmentCandidate, assessment: Assessment) {
+  if (isStoppedFor(assignment, assessment)) {
+    const message = 'This test was stopped, so it cannot be started now. Contact the people who invited you.';
+    return res.status(403).json({ error: { code: 'EXAM_STOPPED', message } });
+  }
   const schedule = scheduleFor(assignment, assessment);
   if (!schedule) return undefined;
   const { opensAt, lastStartAt, timeZone } = schedule;
@@ -931,7 +1007,7 @@ app.post('/api/v1/exam/authenticate', (req: Request, res: Response) => {
   }
   if (session) finishIfExpired(session);
   if (!session?.startedAt) {
-    const refused = outsideSchedule(res, assignment, assessment);
+    const refused = cannotStartNow(res, assignment, assessment);
     if (refused) {
       examCodeByIp.release(ip);
       return refused;
@@ -1033,9 +1109,9 @@ app.post('/api/v1/exam/start', requireExamSession, (req: Request, res: Response)
 
   // The deadline is set once. Starting again returns the exam that is already running.
   if (session.state === 'READY') {
-    // Staff may have moved the exam, or the last time to start may have passed during the device check.
+    // Staff may have moved or stopped the exam, or the last time to start may have passed during the device check.
     const assigned = db.assignments.get(session.assignmentId);
-    const refused = assigned && outsideSchedule(res, assigned, db.assessments.get(session.assessmentId)!);
+    const refused = assigned && cannotStartNow(res, assigned, db.assessments.get(session.assessmentId)!);
     if (refused) return refused;
 
     const now = Date.now();

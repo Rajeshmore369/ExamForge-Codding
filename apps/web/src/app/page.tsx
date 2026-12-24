@@ -304,6 +304,14 @@ export default function Home() {
                   await api.assignCandidates(asmId, cIds);
                   loadData();
                 }}
+                onStopExam={
+                  canManage
+                    ? async (candidateId) => {
+                        await api.stopExamOf(candidateId);
+                        await loadData();
+                      }
+                    : undefined
+                }
                 onSendAgain={async (cIds) => {
                   const result = await api.sendInvitationsAgain(cIds);
                   await loadData();
@@ -318,6 +326,22 @@ export default function Home() {
               <AssessmentsView
                 assessments={assessments}
                 jobs={jobs}
+                takingNow={(asmId) =>
+                  candidates.filter((c) => c.status === 'IN_PROGRESS' && c.assignment?.assessmentId === asmId).length
+                }
+                onStop={
+                  canManage
+                    ? async (asmId) => {
+                        const { stopped } = await api.stopTest(asmId);
+                        await loadData();
+                        return stopped;
+                      }
+                    : undefined
+                }
+                onReopen={async (asmId) => {
+                  await api.reopenTest(asmId);
+                  await loadData();
+                }}
                 onCreateAssessment={async (a) => {
                   const created = await api.createAssessment(a);
                   await loadData();
