@@ -65,11 +65,14 @@ export const ExamSubmittedView: React.FC<ExamSubmittedViewProps> = ({
         </div>
 
         <h1 style={{ fontSize: 26, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>
-          {isAutoTerminated ? 'Your exam has ended' : 'Your exam is submitted'}
+          {session.endedByStaff ? 'Your exam was stopped' : isAutoTerminated ? 'Your exam has ended' : 'Your exam is submitted'}
         </h1>
 
         <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginBottom: 18, lineHeight: 1.5 }}>
-          Thank you, <strong style={{ color: 'var(--text-primary)' }}>{session.candidateName}</strong>. Your answers have been sent to the hiring team.
+          Thank you, <strong style={{ color: 'var(--text-primary)' }}>{session.candidateName}</strong>.{' '}
+          {session.endedByStaff
+            ? 'The hiring team stopped this exam. The answers you had saved until then have been sent to them.'
+            : 'Your answers have been sent to the hiring team.'}
         </p>
 
         {/* Hardware Status Pill */}
