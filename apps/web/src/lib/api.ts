@@ -56,7 +56,7 @@ export interface ProctoringStatus {
   trustScore: number;
 }
 
-async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+async function send(endpoint: string, options?: RequestInit): Promise<Response> {
   const url = `${API_BASE}${endpoint}`;
   try {
     const res = await fetch(url, {
@@ -81,12 +81,16 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
       );
     }
 
-    const json = await res.json();
-    return json.data !== undefined ? json.data : json;
+    return res;
   } catch (err: unknown) {
     console.warn(`[API Client Warning] Failed fetching ${endpoint}:`, err);
     throw err;
   }
+}
+
+async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  const json = await (await send(endpoint, options)).json();
+  return json.data !== undefined ? json.data : json;
 }
 
 export const api = {
@@ -286,6 +290,12 @@ export const api = {
   // Reports & Audits
   getCandidateReport: (candidateId: string) =>
     request<CandidateReport>(`/reports/candidates/${candidateId}`),
+  /** An Excel file with the reports of one test, or of all tests. */
+  downloadReports: async (assessmentId?: string): Promise<Blob> => {
+    const query = new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    if (assessmentId) query.set('assessmentId', assessmentId);
+    return (await send(`/reports/export?${query}`)).blob();
+  },
   markAnswer: (candidateId: string, questionId: string, score: number) =>
     request<Pick<CandidateReport, 'summary' | 'decision'> & { submission: Submission }>(`/reports/candidates/${candidateId}/marks`, {
       method: 'POST',
