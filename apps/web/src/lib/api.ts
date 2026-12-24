@@ -156,6 +156,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ candidateIds }),
     }),
+  sendInvitationsAgain: (candidateIds: string[]) =>
+    request<{ sending: number; skipped: number }>('/candidates/send-again', { method: 'POST', body: JSON.stringify({ candidateIds }) }),
 
   // Candidate Exam
   authenticateExam: (secretCode: string) =>

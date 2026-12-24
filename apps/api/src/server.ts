@@ -734,7 +734,7 @@ const toCandidate = (candidate: Candidate) => ({
 const invitationTo = (
   candidate: Candidate,
   assessment: Assessment,
-  { secretCode, expiresAt }: ReturnType<typeof issueAssignment>,
+  { secretCode, expiresAt }: { secretCode: string; expiresAt: string },
   company: Company,
 ) => ({
   candidateName: candidate.name,
@@ -745,6 +745,17 @@ const invitationTo = (
   secretCode,
   expiresAt,
 });
+
+/** Emails the code and keeps the result with it, so that staff see which invitations failed. */
+function sendInvitation(candidate: Candidate, assignment: NonNullable<Candidate['assignment']>, content: ReturnType<typeof emails.invitation>) {
+  const record = (state: 'SENDING' | 'SENT' | 'NOT_SENT', problem?: string) => {
+    assignment.invitation = { state, problem, at: new Date().toISOString() };
+    // The demo reset may have removed it meanwhile.
+    if (db.assignments.get(assignment.id) === assignment) db.assignments.save(assignment.id);
+  };
+  record('SENDING');
+  sendEmail(toCandidate(candidate), content, (problem) => record(problem ? 'NOT_SENT' : 'SENT', problem));
+}
 
 // Gives each candidate a new secret code and emails it
 app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) => {
@@ -763,7 +774,7 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
     const assignment = issueAssignment(candidate, asm);
     assignments.push(assignment);
 
-    sendEmail(toCandidate(candidate), emails.invitation(invitationTo(candidate, asm, assignment, staffOf(res).company)));
+    sendInvitation(candidate, assignment, emails.invitation(invitationTo(candidate, asm, assignment, staffOf(res).company)));
   }
 
   db.addAuditLog({
@@ -777,6 +788,45 @@ app.post('/api/v1/assessments/:id/assign', async (req: Request, res: Response) =
   });
 
   res.json({ data: assignments });
+});
+
+// Emails the same code again to candidates who have not started. Only an expired code is replaced by a new one.
+const sendAgainSchema = z.object({ candidateIds: z.array(z.string()).min(1).max(1000) });
+
+app.post('/api/v1/candidates/send-again', (req: Request, res: Response) => {
+  const input = sendAgainSchema.safeParse(req.body);
+  if (!input.success) return invalidInput(res, input.error);
+  const { user, company } = staffOf(res);
+  const ids = [...new Set(input.data.candidateIds)];
+  let sending = 0;
+
+  for (const id of ids) {
+    const candidate = owned(res, db.candidates, id);
+    const current = candidate?.assignment;
+    const asm = current && owned(res, db.assessments, current.assessmentId);
+    if (!candidate || !current || !asm || current.invitation?.state === 'SENDING') continue;
+    if (candidate.status !== 'INVITED' || sessionFor(current)?.startedAt) continue;
+
+    const { secretCode, expiresAt } = current;
+    const works = expiresAt && Date.now() < Date.parse(expiresAt);
+    const code = works ? { secretCode, expiresAt } : issueAssignment(candidate, asm);
+    // A new code comes with a new assignment.
+    sendInvitation(candidate, candidate.assignment!, emails.invitation(invitationTo(candidate, asm, code, company)));
+    sending++;
+  }
+
+  if (sending) {
+    db.addAuditLog({
+      companyId: company.id,
+      userName: user.name,
+      action: 'SENT_INVITATIONS_AGAIN',
+      entityType: 'Candidate',
+      entityId: ids[0],
+      details: `Sent the invitation again to ${sending} ${sending === 1 ? 'candidate' : 'candidates'}`,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  res.json({ data: { sending, skipped: ids.length - sending } });
 });
 
 // ----------------------------------------------------
@@ -1212,7 +1262,8 @@ app.post('/api/v1/reports/candidates/:id/decision', managers, (req: Request, res
     const names = { candidateName: cand.name, companyName: company.name, jobTitle: cand.jobTitle || 'Software Engineer' };
     if (status === 'RE_EXAM_REQUESTED') {
       const asm = report.assessment;
-      sendEmail(toCandidate(cand), emails.reExam(invitationTo(cand, asm, issueAssignment(cand, asm), company)));
+      const assignment = issueAssignment(cand, asm);
+      sendInvitation(cand, assignment, emails.reExam(invitationTo(cand, asm, assignment, company)));
     } else if (status === 'REJECTED') {
       cand.status = 'REJECTED';
       db.candidates.save(cand.id);

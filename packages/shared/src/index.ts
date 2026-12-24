@@ -267,6 +267,8 @@ export interface AssessmentCandidate {
   totalScore?: number;
   integrityScore?: number;
   toMark?: number; // Written answers that have no marks yet
+  /** What happened to the last email with this code. SENT means that the email provider accepted it. */
+  invitation?: { state: 'SENDING' | 'SENT' | 'NOT_SENT'; problem?: string; at: string };
 }
 
 export interface TestCaseResult {
