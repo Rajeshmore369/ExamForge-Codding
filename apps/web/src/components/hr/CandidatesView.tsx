@@ -18,7 +18,8 @@ import {
   Check,
 } from 'lucide-react';
 import { inWords } from '../../lib/words';
-import { Candidate, Assessment, ExamSchedule, formatExamTime, Job, scheduleFor } from '@platform/shared';
+import { Candidate, Assessment, ExamSchedule, formatExamTime, isStoppedFor, Job, scheduleFor } from '@platform/shared';
+import { StopOneExam } from './StopExam';
 import { ImportCandidatesModal, ImportResult, NewCandidate } from './ImportCandidatesModal';
 
 /** The free plan of the email provider sends this many a day. */
@@ -32,6 +33,8 @@ interface CandidatesViewProps {
   onCreateCandidate: (cand: Partial<Candidate>) => Promise<void>;
   onImportCandidates: (candidates: NewCandidate[]) => Promise<ImportResult>;
   onAssignAssessment: (assessmentId: string, candidateIds: string[]) => Promise<void>;
+  /** Left out for people who may not stop an exam. */
+  onStopExam?: (candidateId: string) => Promise<void>;
   onSendAgain: (candidateIds: string[]) => Promise<{ sending: number; skipped: number }>;
   onSelectCandidateReport: (candidateId: string) => void;
   onLaunchExamCode: (code: string) => void;
@@ -75,6 +78,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
   onCreateCandidate,
   onImportCandidates,
   onAssignAssessment,
+  onStopExam,
   onSendAgain,
   onSelectCandidateReport,
   onLaunchExamCode,
@@ -128,7 +132,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
   // The email names another exam time than the test has now. Nobody is told about a time that has passed.
   const oldTime = filteredCandidates.filter((c) => {
     const test = assessments.find((a) => a.id === c.assignment?.assessmentId);
-    if (c.status !== 'INVITED' || c.assignment?.invitation?.state !== 'SENT' || !test) return false;
+    if (c.status !== 'INVITED' || c.assignment?.invitation?.state !== 'SENT' || !test || isStoppedFor(c.assignment, test)) return false;
     const schedule = scheduleFor(c.assignment, test);
     return !sameTimes(schedule, c.assignment.invitation.schedule) && !(schedule && Date.parse(schedule.lastStartAt) <= Date.now());
   });
@@ -140,7 +144,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
     try {
       const { sending, skipped } = await onSendAgain(people.map((c) => c.id));
       setAgainResult({
-        text: `Sending ${sending} ${sending === 1 ? 'invitation' : 'invitations'} again.${skipped ? ` ${skipped} left out, because the email is already on its way, the exam has started or its time has passed.` : ''}`,
+        text: `Sending ${sending} ${sending === 1 ? 'invitation' : 'invitations'} again.${skipped ? ` ${skipped} left out, because the email is already on its way, the exam has started, its time has passed or the test is stopped.` : ''}`,
       });
     } catch (err: unknown) {
       setAgainResult({ text: err instanceof Error ? err.message : 'The invitations could not be sent again. Please try again.', failed: true });
@@ -593,6 +597,7 @@ export const CandidatesView: React.FC<CandidatesViewProps> = ({
                         </button>
                       ) : hasCode ? (
                         <>
+                          {isInProgress && onStopExam && <StopOneExam name={cand.name} onStop={() => onStopExam(cand.id)} />}
                           {cand.status === 'INVITED' && (
                             <button
                               onClick={() => sendAgain([cand])}

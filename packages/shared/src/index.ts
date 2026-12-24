@@ -258,6 +258,8 @@ export interface Assessment {
   phonesAllowed?: boolean;
   /** Without one, a candidate can start at any time while the code works. */
   schedule?: ExamSchedule;
+  /** When staff stopped the test. Codes given before this moment cannot start it until staff open it again. */
+  stoppedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -294,6 +296,10 @@ export interface AssessmentCandidate {
 /** The schedule that this candidate has to keep to, if any. */
 export const scheduleFor = (assignment: AssessmentCandidate, assessment: Assessment): ExamSchedule | undefined =>
   assignment.anyTime ? undefined : assessment.schedule;
+
+/** Whether staff stopped the test after giving this code. A new attempt that they grant afterwards can be started. */
+export const isStoppedFor = (assignment: AssessmentCandidate, { stoppedAt }: Assessment): boolean =>
+  Boolean(stoppedAt) && (assignment.scheduledAt ?? '') <= stoppedAt!;
 
 /** For example "Tuesday, 5 January 2027 at 10:00 am IST". Without a time zone, in that of the reader. */
 export const formatExamTime = (time: string, timeZone?: string): string =>
@@ -438,6 +444,8 @@ export interface ExamSession {
   startedAt?: string;
   expiresAt?: string;
   submittedAt?: string;
+  /** Staff stopped this exam before the candidate finished or the time was up. */
+  endedByStaff?: boolean;
   serverTime?: string; // Set on responses, so the browser can correct for its own clock
   submissions: Record<string, Submission>; // questionId -> Submission
   drafts?: Record<string, Draft>; // questionId -> Draft

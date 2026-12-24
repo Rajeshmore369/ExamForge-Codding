@@ -264,6 +264,21 @@ export const CandidateReportView: React.FC<CandidateReportViewProps> = ({
               >
                 {report.assignment.secretCode}
               </code>
+              {report.session.endedByStaff && (
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: 'var(--radius-xs)',
+                    background: 'var(--tint-warning)',
+                    border: '1px solid var(--line-warning)',
+                    color: 'var(--text-warning)',
+                  }}
+                >
+                  Stopped by your team
+                </span>
+              )}
               {report.session.proctoringSession.endedByStrikes && (
                 <span
                   style={{

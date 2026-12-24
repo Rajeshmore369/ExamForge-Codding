@@ -115,6 +115,20 @@ export function finishIfExpired(session: ExamSession) {
 const endInBackground = (session: ExamSession) =>
   void endExam(session).catch((err) => console.error(`Could not finish exam ${session.id}:`, err));
 
+/**
+ * Ends every one of these exams that is still running, with the answers saved so far. Returns those it ended. Grading
+ * goes on in the background, because it can take minutes when hundreds end together.
+ */
+export function stopExams(sessions: ExamSession[]): ExamSession[] {
+  sessions.forEach(finishIfExpired);
+  const running = sessions.filter(isRunning);
+  for (const session of running) {
+    session.endedByStaff = true;
+    endInBackground(session);
+  }
+  return running;
+}
+
 export const startExpiryCheck = () =>
   setInterval(() => {
     for (const session of db.examSessions.values()) {
@@ -381,7 +395,7 @@ function finishExam(session: ExamSession) {
     action: 'EXAM_SUBMITTED',
     entityType: 'ExamSession',
     entityId: session.id,
-    details: `Submitted exam with score ${finalScore}/${maxScore} (${percentage}%)${toMark ? `, ${toMark} written answers to mark` : ''}, Trust score: ${trustScore}%`,
+    details: `${session.endedByStaff ? 'Exam stopped by staff' : 'Submitted exam'} with score ${finalScore}/${maxScore} (${percentage}%)${toMark ? `, ${toMark} written answers to mark` : ''}, Trust score: ${trustScore}%`,
     createdAt: endedAt,
   });
 
