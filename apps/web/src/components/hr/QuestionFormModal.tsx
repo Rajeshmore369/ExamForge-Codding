@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { CODE_LANGUAGES, CodeLanguage, NewQuestion, Question, QuestionType } from '@platform/shared';
+import { QuestionText } from '../QuestionText';
 import { errorText, Field, FormError, inputStyle, labelStyle, plainButton, primaryButton, StudioModal } from './studioForm';
 
 interface QuestionFormModalProps {
@@ -119,8 +120,16 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
             />
           </Field>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-            To show code, put a line with ``` before it and after it.
+            To show code, put a line with ``` before it and after it. Three single quotes work too.
           </p>
+          {description.trim() && (
+            <div style={{ marginTop: 8 }}>
+              <div style={labelStyle}>What the student sees</div>
+              <div style={{ marginTop: 4, padding: 10, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', fontSize: 15 }}>
+                <QuestionText text={description} />
+              </div>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -159,13 +168,14 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
                     checked={option.correct}
                     onChange={(e) => setOptions(replaceAt(options, i, { correct: e.target.checked }))}
                   />
-                  <input
-                    type="text"
+                  <textarea
+                    // A one-line field would drop the line breaks of pasted code.
+                    rows={Math.min(8, option.text.split('\n').length)}
                     aria-label={`Option ${i + 1}`}
                     placeholder={`Option ${String.fromCharCode(65 + i)}`}
                     value={option.text}
                     onChange={(e) => setOptions(replaceAt(options, i, { text: e.target.value }))}
-                    style={{ ...inputStyle, marginTop: 0, borderColor: option.correct ? 'var(--accent-success)' : 'var(--border-color)' }}
+                    style={{ ...inputStyle, marginTop: 0, resize: 'vertical', borderColor: option.correct ? 'var(--accent-success)' : 'var(--border-color)' }}
                   />
                   <button
                     type="button"

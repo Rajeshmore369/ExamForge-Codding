@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Clock, Award, Layers, ChevronDown, ChevronUp, Trash2, BookOpen, X } from 'lucide-react';
 import { Assessment, isMcq, Job, NewAssessment, NewQuestion, QuestionBank } from '@platform/shared';
 import { api } from '../../lib/api';
-import { InlineCode, QuestionText } from '../QuestionText';
+import { QuestionText } from '../QuestionText';
 import { QuestionBankModal } from './QuestionBankModal';
 import { QuestionFormModal } from './QuestionFormModal';
 import { errorText, FormError, TypeBadge } from './studioForm';
@@ -520,8 +520,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                                     border: `1px solid ${correct ? 'var(--accent-success)' : 'var(--border-color)'}`,
                                   }}
                                 >
-                                  <span style={{ whiteSpace: 'pre-wrap' }}>
-                                    {String.fromCharCode(65 + i)}. <InlineCode text={option.text} />
+                                  <span style={{ display: 'flex', gap: 6, minWidth: 0 }}>
+                                    {String.fromCharCode(65 + i)}. <QuestionText text={option.text} />
                                   </span>
                                   {correct && <strong style={{ color: 'var(--accent-success)' }}>Correct</strong>}
                                 </div>

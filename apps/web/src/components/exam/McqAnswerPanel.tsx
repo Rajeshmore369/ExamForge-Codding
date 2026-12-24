@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Question } from '@platform/shared';
-import { InlineCode } from '../QuestionText';
+import { QuestionText } from '../QuestionText';
 
 interface McqAnswerPanelProps {
   question: Question;
@@ -53,7 +53,7 @@ export const McqAnswerPanel: React.FC<McqAnswerPanelProps> = ({ question, chosen
               />
               <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{String.fromCharCode(65 + i)}</span>
               <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                <InlineCode text={option.text} />
+                <QuestionText text={option.text} />
               </span>
             </label>
           );

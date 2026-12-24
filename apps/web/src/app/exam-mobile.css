@@ -190,6 +190,13 @@ body:has(.exam-screen) {
   overscroll-behavior: none;
 }
 
+/* This message would leave no room for the code while the keyboard is open. The one about the camera stays. */
+@media (pointer: coarse) and (max-height: 520px) {
+  .exam-notice[role='status'] {
+    position: static !important;
+  }
+}
+
 /* ---------------- Narrow screens, and phones held sideways ---------------- */
 @media (max-width: 820px), (pointer: coarse) and (max-height: 500px) {
   .exam-wide-only,
@@ -218,6 +225,13 @@ body:has(.exam-screen) {
 
   .exam-entry {
     padding: 28px 20px !important;
+  }
+
+  /* The whole exam code fits on the smallest phones. */
+  .exam-entry input {
+    padding-left: 38px !important;
+    padding-right: 6px !important;
+    letter-spacing: 0 !important;
   }
 
   .exam-check-grid {
@@ -330,10 +344,12 @@ body:has(.exam-screen) {
     margin-right: 0;
   }
 
+  /* Long lines continue on the next line, and the editor grows with the code where the browser can do that. */
   .exam-code {
     min-height: 300px;
-    white-space: pre;
-    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    field-sizing: content;
   }
 
   .exam-console {
