@@ -130,7 +130,8 @@ export interface TestCase {
   explanation?: string;
 }
 
-export type QuestionType = 'CODING' | 'MCQ';
+/** Written answers are marked by staff. The other two are marked by the server. */
+export type QuestionType = 'CODING' | 'MCQ' | 'WRITTEN';
 
 export interface QuestionOption {
   id: string;
@@ -152,13 +153,21 @@ export interface Question {
   options?: QuestionOption[]; // Multiple choice only, like the next three
   multipleAnswers?: boolean; // More than one option is correct, and the candidate is told so
   correctOptionIds?: string[]; // Never sent to candidates
-  explanation?: string; // Never sent to candidates
+  explanation?: string; // For a written question, the model answer. Never sent to candidates
   order?: number;
   marks: number;
   createdAt: string;
 }
 
+/** The most characters a candidate can write to explain a multiple choice answer. */
+export const MAX_ANSWER_EXPLANATION = 2000;
+
+export const typeOfQuestion = (question: Pick<Question, 'type'>): QuestionType => question.type ?? 'CODING';
 export const isMcq = (question: Pick<Question, 'type'>) => question.type === 'MCQ';
+export const isWritten = (question: Pick<Question, 'type'>) => question.type === 'WRITTEN';
+
+/** The most characters in a written answer. */
+export const MAX_WRITTEN_ANSWER = 20_000;
 
 interface NewQuestionBase {
   description: string;
@@ -183,10 +192,23 @@ export interface NewMcqQuestion extends NewQuestionBase {
   explanation?: string;
 }
 
-/** What staff send to add a question. The server gives the ids. */
-export type NewQuestion = NewCodingQuestion | NewMcqQuestion;
+export interface NewWrittenQuestion extends NewQuestionBase {
+  type: 'WRITTEN';
+  title?: string; // Made from the question text when it is left out
+  explanation?: string; // The model answer
+}
 
-export type BankQuestion = NewQuestion & { id: string; title: string; topic: string };
+/** What staff send to add a question. The server gives the ids. */
+export type NewQuestion = NewCodingQuestion | NewMcqQuestion | NewWrittenQuestion;
+
+/** Questions that a company imported have its id. The ready-made ones have none and are there for everyone. */
+export type BankQuestion = NewQuestion & { id: string; title: string; topic: string; companyId?: string };
+
+/** A question paper that staff import into their question bank. This is also the format of the file. */
+export interface QuestionImport {
+  topic: string;
+  questions: NewQuestion[];
+}
 
 /** A ready-made test: a set of questions from the bank. */
 export interface TestTemplate {
@@ -244,6 +266,9 @@ export interface AssessmentCandidate {
   sessionId?: string;
   totalScore?: number;
   integrityScore?: number;
+  toMark?: number; // Written answers that have no marks yet
+  /** What happened to the last email with this code. SENT means that the email provider accepted it. */
+  invitation?: { state: 'SENDING' | 'SENT' | 'NOT_SENT'; problem?: string; at: string };
 }
 
 export interface TestCaseResult {
@@ -280,9 +305,12 @@ export interface Submission {
   id: string;
   sessionId: string;
   questionId: string;
-  language: string; // Empty for multiple choice, like sourceCode
+  language: string; // Empty for multiple choice and written answers, like sourceCode
   sourceCode: string;
   selectedOptionIds?: string[]; // Set for multiple choice only
+  writtenAnswer?: string; // Set for written questions only
+  markedBy?: string; // The person who gave the marks for a written answer. Missing until then.
+  answerExplanation?: string; // Why the candidate chose these options, in their own words. It gives no marks.
   status: 'PENDING' | 'ACCEPTED' | 'WRONG_ANSWER' | 'TIME_LIMIT_EXCEEDED' | 'RUNTIME_ERROR';
   score: number;
   executionMs: number;
@@ -395,6 +423,7 @@ export interface CandidateReport {
     timeSpentMinutes: number;
     integrityScore: number;
     integrityRisk: 'LOW' | 'MEDIUM' | 'HIGH';
+    toMark?: number; // Written answers that have no marks yet, so the score can still go up
     submissionsCount: number;
     totalViolations: number;
   };

@@ -17,6 +17,7 @@ import {
   ProctoringSession,
   ProctoringEvent,
   AuditLog,
+  BankQuestion,
   CandidateReport,
 } from '@platform/shared';
 
@@ -35,6 +36,8 @@ export class Database {
   passwordHashes = new Table<{ hash: string }>('password_hashes');
   jobs = new Table<Job>('jobs');
   assessments = new Table<Assessment>('assessments');
+  // Questions that companies imported. The ready-made ones are in questionBank.ts.
+  bankQuestions = new Table<BankQuestion & { companyId: string }>('bank_questions');
   candidates = new Table<Candidate>('candidates', ({ assignment, ...candidate }) => ({
     ...candidate,
     assignmentId: assignment?.id,
@@ -62,6 +65,7 @@ export class Database {
       this.passwordHashes,
       this.jobs,
       this.assessments,
+      this.bankQuestions,
       this.candidates,
       this.assignments,
       this.examSessions,
@@ -99,6 +103,7 @@ export class Database {
         plain(this.passwordHashes),
         plain(this.jobs),
         plain(this.assessments),
+        plain(this.bankQuestions),
         plain(this.auditLogs),
         plain(this.logins),
         [
@@ -111,6 +116,10 @@ export class Database {
         [
           this.assignments,
           (id, assignment) => {
+            // Emails wait in memory, so one that was waiting when the API stopped is lost.
+            if (assignment.invitation?.state === 'SENDING') {
+              assignment.invitation = { ...assignment.invitation, state: 'NOT_SENT', problem: 'the server restarted while it was being sent' };
+            }
             this.assignments.load(id, assignment);
             const candidate = currentAssignment.get(id);
             if (candidate) candidate.assignment = assignment;
@@ -177,6 +186,7 @@ export class Database {
       this.passwordHashes,
       this.jobs,
       this.assessments,
+      this.bankQuestions,
       this.candidates,
       this.assignments,
       this.examSessions,

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { CODE_LANGUAGES, CodeLanguage, NewQuestion, Question, QuestionType } from '@platform/shared';
+import { QuestionText } from '../QuestionText';
 import { errorText, Field, FormError, inputStyle, labelStyle, plainButton, primaryButton, StudioModal } from './studioForm';
 
 interface QuestionFormModalProps {
@@ -30,7 +31,7 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [difficulty, setDifficulty] = useState<Question['difficulty']>('Medium');
-  const [marks, setMarks] = useState<Record<QuestionType, string>>({ MCQ: '2', CODING: '30' });
+  const [marks, setMarks] = useState<Record<QuestionType, string>>({ MCQ: '2', WRITTEN: '5', CODING: '30' });
 
   const [options, setOptions] = useState(() => Array.from({ length: 4 }, () => ({ text: '', correct: false })));
   const [explanation, setExplanation] = useState('');
@@ -54,6 +55,8 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
       if (filled.length < 2) return setError('Write at least 2 options.');
       if (!filled.some((o) => o.correct)) return setError('Tick the correct option, or more than one.');
       question = { type, ...common, options: filled, explanation };
+    } else if (type === 'WRITTEN') {
+      question = { type, ...common, explanation };
     } else {
       question = { type, ...common, testCases, starterCode };
     }
@@ -71,8 +74,8 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
   return (
     <StudioModal title="Add Question" width={680} onClose={onClose}>
       <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div role="radiogroup" aria-label="Question type" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {(['MCQ', 'CODING'] as const).map((t) => (
+        <div role="radiogroup" aria-label="Question type" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+          {(['MCQ', 'WRITTEN', 'CODING'] as const).map((t) => (
             <label
               key={t}
               style={{
@@ -90,17 +93,17 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
               }}
             >
               <input type="radio" name="question-type" checked={type === t} onChange={() => { setType(t); setError(null); }} />
-              {t === 'MCQ' ? 'Multiple choice (MCQ)' : 'Coding problem'}
+              {t === 'MCQ' ? 'Multiple choice (MCQ)' : t === 'WRITTEN' ? 'Written answer' : 'Coding problem'}
             </label>
           ))}
         </div>
 
-        <Field label={type === 'MCQ' ? 'Short title (optional, only your team sees it)' : 'Problem title'}>
+        <Field label={type === 'CODING' ? 'Problem title' : 'Short title (optional, only your team sees it)'}>
           <input
             type="text"
             required={type === 'CODING'}
             maxLength={200}
-            placeholder={type === 'MCQ' ? 'e.g. Closures in loops' : 'e.g. Reverse a list'}
+            placeholder={type === 'CODING' ? 'e.g. Reverse a list' : 'e.g. Closures in loops'}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             style={inputStyle}
@@ -108,19 +111,27 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
         </Field>
 
         <div>
-          <Field label={type === 'MCQ' ? 'Question' : 'Problem description'}>
+          <Field label={type === 'CODING' ? 'Problem description' : 'Question'}>
             <textarea
               rows={type === 'MCQ' ? 4 : 6}
               required
-              placeholder={type === 'MCQ' ? 'What does this code print?' : 'What solution() receives, what it returns, limits and an example...'}
+              placeholder={type === 'MCQ' ? 'What does this code print?' : type === 'WRITTEN' ? 'Predict the output, and explain why.' : 'What solution() receives, what it returns, limits and an example...'}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               style={inputStyle}
             />
           </Field>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-            To show code, put a line with ``` before it and after it.
+            To show code, put a line with ``` before it and after it. Three single quotes work too.
           </p>
+          {description.trim() && (
+            <div style={{ marginTop: 8 }}>
+              <div style={labelStyle}>What the student sees</div>
+              <div style={{ marginTop: 4, padding: 10, borderRadius: 'var(--radius-xs)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', fontSize: 15 }}>
+                <QuestionText text={description} />
+              </div>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -159,13 +170,14 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
                     checked={option.correct}
                     onChange={(e) => setOptions(replaceAt(options, i, { correct: e.target.checked }))}
                   />
-                  <input
-                    type="text"
+                  <textarea
+                    // A one-line field would drop the line breaks of pasted code.
+                    rows={Math.min(8, option.text.split('\n').length)}
                     aria-label={`Option ${i + 1}`}
                     placeholder={`Option ${String.fromCharCode(65 + i)}`}
                     value={option.text}
                     onChange={(e) => setOptions(replaceAt(options, i, { text: e.target.value }))}
-                    style={{ ...inputStyle, marginTop: 0, borderColor: option.correct ? 'var(--accent-success)' : 'var(--border-color)' }}
+                    style={{ ...inputStyle, marginTop: 0, resize: 'vertical', borderColor: option.correct ? 'var(--accent-success)' : 'var(--border-color)' }}
                   />
                   <button
                     type="button"
@@ -188,6 +200,15 @@ export const QuestionFormModal: React.FC<QuestionFormModalProps> = ({ onSave, on
               <textarea rows={2} value={explanation} onChange={(e) => setExplanation(e.target.value)} style={inputStyle} />
             </Field>
           </>
+        ) : type === 'WRITTEN' ? (
+          <div>
+            <Field label="Model answer (optional, only your team sees it)">
+              <textarea rows={6} value={explanation} onChange={(e) => setExplanation(e.target.value)} style={inputStyle} />
+            </Field>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+              Candidates type their answer. You read it beside this model answer in the report, and give the marks there.
+            </p>
+          </div>
         ) : (
           <>
             <div>

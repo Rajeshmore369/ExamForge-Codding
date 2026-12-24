@@ -37,7 +37,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const taking = candidates.filter((c) => c.status === 'IN_PROGRESS');
   const invited = candidates.filter((c) => c.status === 'INVITED' || c.status === 'SCHEDULED');
   const flagged = finished.filter((c) => (c.assignment?.integrityScore ?? 100) < LOW_TRUST).length;
-  const scores = finished.flatMap((c) => c.assignment?.totalScore ?? []);
+  const scores = finished.flatMap((c) => (c.assignment?.toMark ? [] : (c.assignment?.totalScore ?? [])));
   const averageScore = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
   const stages = [
     { label: 'Not invited yet', count: candidates.length - finished.length - taking.length - invited.length, tone: 'idle' },

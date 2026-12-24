@@ -7,7 +7,9 @@ import {
   NewAssessment,
   NewQuestion,
   Question,
+  BankQuestion,
   QuestionBank,
+  QuestionImport,
   ExamSession,
   Submission,
   CandidateReport,
@@ -127,6 +129,10 @@ export const api = {
   getAssessments: () => request<Assessment[]>('/assessments'),
   getAssessment: (id: string) => request<Assessment>(`/assessments/${id}`),
   getQuestionBank: () => request<QuestionBank>('/question-bank'),
+  importQuestions: (data: QuestionImport) =>
+    request<{ added: BankQuestion[]; skipped: number }>('/question-bank/import', { method: 'POST', body: JSON.stringify(data) }),
+  deleteBankQuestions: (ids: string[]) =>
+    request<{ deleted: number }>('/question-bank/delete', { method: 'POST', body: JSON.stringify({ ids }) }),
   createAssessment: (data: NewAssessment) =>
     request<Assessment>('/assessments', { method: 'POST', body: JSON.stringify(data) }),
   setPhonesAllowed: (id: string, phonesAllowed: boolean) =>
@@ -150,6 +156,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ candidateIds }),
     }),
+  sendInvitationsAgain: (candidateIds: string[]) =>
+    request<{ sending: number; skipped: number }>('/candidates/send-again', { method: 'POST', body: JSON.stringify({ candidateIds }) }),
 
   // Candidate Exam
   authenticateExam: (secretCode: string) =>
@@ -208,8 +216,18 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
-  saveChoice: (data: { sessionId: string; questionId: string; optionIds: string[] }) =>
-    request<{ savedAt: string }>(`/exam/${data.sessionId}/choice`, { method: 'POST', body: JSON.stringify(data) }),
+  // keepalive lets the request finish while the page closes. These requests are always small enough for it.
+  saveChoice: (data: { sessionId: string; questionId: string; optionIds: string[]; explanation: string }) =>
+    request<{ savedAt: string }>(`/exam/${data.sessionId}/choice`, { method: 'POST', body: JSON.stringify(data), keepalive: true }),
+
+  saveWrittenAnswer: (data: { sessionId: string; questionId: string; text: string }) => {
+    const body = JSON.stringify(data);
+    return request<{ savedAt: string }>(`/exam/${data.sessionId}/written-answer`, {
+      method: 'POST',
+      body,
+      keepalive: document.hidden && new Blob([body]).size < 60_000,
+    });
+  },
 
   saveDraft: (data: { sessionId: string; questionId: string; language: string; sourceCode: string }) => {
     const body = JSON.stringify(data);
@@ -262,6 +280,11 @@ export const api = {
   // Reports & Audits
   getCandidateReport: (candidateId: string) =>
     request<CandidateReport>(`/reports/candidates/${candidateId}`),
+  markAnswer: (candidateId: string, questionId: string, score: number) =>
+    request<Pick<CandidateReport, 'summary' | 'decision'> & { submission: Submission }>(`/reports/candidates/${candidateId}/marks`, {
+      method: 'POST',
+      body: JSON.stringify({ questionId, score }),
+    }),
   updateDecision: (candidateId: string, decision: { status?: string; notes?: string }) =>
     request<any>(`/reports/candidates/${candidateId}/decision`, {
       method: 'POST',

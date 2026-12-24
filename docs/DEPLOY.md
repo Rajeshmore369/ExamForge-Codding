@@ -120,7 +120,8 @@ Do this at least 1 hour before the exam. A test with only multiple choice questi
   first. On the free plan the database stops when a limit is reached, and answers could then not be saved. Launch has no
   monthly minimum. Set its history window to 1 day, because Neon's history also holds deleted camera pictures.
 - **Resend:** the free plan sends 100 emails a day. Each invitation is one email, and each finished exam sends one to the
-  company address. More than that fails and is listed in the audit log as `NOT_SENT`. The Pro plan has no daily limit.
+  company address. The Pro plan has no daily limit. An invitation that fails is marked **Not sent** on the Candidates
+  page, with the reason, and **Send again** emails the same code. The Activity page lists every email.
   To stay free, add everyone with **Add Many** and invite 90 a day. A code works for 7 days, so 400 students need 5 days,
   and the exam must be before the first codes expire.
 
@@ -130,7 +131,7 @@ Trial with 2 or 3 people:
 
 - [ ] The invitation email arrives, and its link opens the live site
 - [ ] Camera and microphone work, and a picture appears in the report
-- [ ] Multiple choice is scored correctly
+- [ ] Multiple choice is scored correctly, and a written answer can be given marks in the report
 - [ ] **Run Code** passes a right answer and fails a wrong one, in each language you use
 - [ ] Candidates know how long **Run Code** takes: Java, C and C++ are compiled first, which adds 2 to 3 seconds
 - [ ] A solution near the time limit still passes. Programs that use a lot of memory run up to 4 times slower in gVisor

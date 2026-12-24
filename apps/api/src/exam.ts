@@ -10,7 +10,7 @@ import type {
   Submission,
   TestCaseResult,
 } from '@platform/shared';
-import { isMcq } from '@platform/shared';
+import { typeOfQuestion } from '@platform/shared';
 import { db } from './db';
 import { emails, sendEmail } from './email';
 import { closeMonitoring } from './proctoring';
@@ -141,8 +141,11 @@ export function saveSubmission(session: ExamSession, submission: Submission) {
   db.examSessions.save(session.id);
 }
 
-/** Saves the chosen options in place of the earlier ones. All correct options and no others give the marks. */
-export function saveChoice(session: ExamSession, question: Question, optionIds: string[]) {
+/**
+ * Saves the chosen options in place of the earlier ones. All correct options and no others give the marks.
+ * The explanation never changes the marks. Leaving it out keeps the earlier one.
+ */
+export function saveChoice(session: ExamSession, question: Question, optionIds: string[], explanation?: string) {
   if (!optionIds.length) {
     delete session.submissions[question.id];
     session.totalScore = sumScores(Object.values(session.submissions));
@@ -158,6 +161,7 @@ export function saveChoice(session: ExamSession, question: Question, optionIds: 
     language: '',
     sourceCode: '',
     selectedOptionIds: optionIds,
+    answerExplanation: (explanation ?? session.submissions[question.id]?.answerExplanation) || undefined,
     status: right ? 'ACCEPTED' : 'WRONG_ANSWER',
     score: right ? question.marks : 0,
     executionMs: 0,
@@ -165,6 +169,74 @@ export function saveChoice(session: ExamSession, question: Question, optionIds: 
     testCaseResults: [],
     createdAt: new Date().toISOString(),
   });
+}
+
+/** Saves a written answer in place of the earlier one. It has no score until staff mark it. */
+export function saveWrittenAnswer(session: ExamSession, question: Question, text: string) {
+  if (!text.trim()) {
+    delete session.submissions[question.id];
+    db.examSessions.save(session.id);
+    return;
+  }
+  saveSubmission(session, {
+    id: `sub_${randomUUID()}`,
+    sessionId: session.id,
+    questionId: question.id,
+    language: '',
+    sourceCode: '',
+    writtenAnswer: text,
+    status: 'PENDING',
+    score: 0,
+    executionMs: 0,
+    memoryMb: 0,
+    testCaseResults: [],
+    createdAt: new Date().toISOString(),
+  });
+}
+
+// ---------------- Results ----------------
+function resultOf(session: ExamSession, assessment: Assessment) {
+  const maxScore = session.maxScore ?? 0;
+  const finalScore = session.totalScore ?? 0;
+  const percentage = maxScore ? Math.round((finalScore / maxScore) * 100) : 0;
+  const toMark = Object.values(session.submissions).filter((s) => s.writtenAnswer !== undefined && !s.markedBy).length;
+  return { finalScore, maxScore, percentage, passed: percentage >= assessment.passingScore, toMark };
+}
+
+/** What the evaluator suggests until a person decides. It suggests nothing while the score can still change. */
+function suggestionFor({ passed, integrityRisk, toMark }: CandidateReport['summary']) {
+  if (toMark) {
+    return { status: 'PENDING' as const, notes: 'Written answers still need marks. The score is not final.' };
+  }
+  return {
+    status: passed && integrityRisk !== 'HIGH' ? ('SHORTLISTED' as const) : ('PENDING' as const),
+    notes: passed ? 'Automated benchmark passed. Ready for HR manager interview schedule.' : 'Scored below passing threshold.',
+  };
+}
+
+/** Gives a written answer its marks, which can be changed later, and brings the report up to date. */
+export function markWrittenAnswer(report: CandidateReport, submission: Submission, question: Question, score: number, markedBy: string) {
+  const { session, assignment, decision } = report;
+  saveSubmission(session, {
+    ...submission,
+    score,
+    markedBy,
+    status: score === question.marks ? 'ACCEPTED' : 'WRONG_ANSWER',
+  });
+
+  const before = suggestionFor(report.summary);
+  Object.assign(report.summary, resultOf(session, report.assessment));
+  if (decision?.updatedBy === AUTO_EVALUATOR) {
+    const { status, notes } = suggestionFor(report.summary);
+    decision.status = status;
+    // Staff can write notes without deciding. Those stay.
+    if (decision.notes === before.notes) decision.notes = notes;
+  }
+  db.candidateReports.save(report.candidate.id);
+
+  assignment.totalScore = session.totalScore;
+  assignment.toMark = report.summary.toMark;
+  db.assignments.save(assignment.id);
 }
 
 // ---------------- Ending an exam ----------------
@@ -239,16 +311,15 @@ function finishExam(session: ExamSession) {
 
   candidate.status = 'COMPLETED';
   assignment.state = 'COMPLETED';
+  const result = resultOf(session, assessment);
+  const { finalScore, maxScore, percentage, toMark } = result;
   assignment.totalScore = session.totalScore;
+  assignment.toMark = toMark;
   assignment.integrityScore = trustScore;
   db.examSessions.save(session.id);
   db.candidates.save(candidate.id);
   db.assignments.save(assignment.id);
 
-  const maxScore = session.maxScore ?? 0;
-  const finalScore = session.totalScore ?? 0;
-  const percentage = maxScore ? Math.round((finalScore / maxScore) * 100) : 0;
-  const passed = percentage >= assessment.passingScore;
   // A clean record means little if the candidate was not being monitored.
   const coverage = session.proctoringSession.monitoring.coveragePercent!;
   const integrityRisk =
@@ -258,30 +329,27 @@ function finishExam(session: ExamSession) {
         ? 'MEDIUM'
         : 'LOW';
 
+  const summary: CandidateReport['summary'] = {
+    ...result,
+    timeSpentMinutes: Math.max(1, Math.round((Date.parse(endedAt) - Date.parse(session.startedAt!)) / 60_000)),
+    integrityScore: trustScore,
+    integrityRisk,
+    submissionsCount: Object.keys(session.submissions).length,
+    totalViolations: violations,
+  };
+  const suggestion = suggestionFor(summary);
   const report: CandidateReport = {
     candidate,
     job: candidate.jobId ? db.jobs.get(candidate.jobId) : undefined,
     assessment,
     assignment,
     session,
-    summary: {
-      finalScore,
-      maxScore,
-      percentage,
-      passed,
-      timeSpentMinutes: Math.max(1, Math.round((Date.parse(endedAt) - Date.parse(session.startedAt!)) / 60_000)),
-      integrityScore: trustScore,
-      integrityRisk,
-      submissionsCount: Object.keys(session.submissions).length,
-      totalViolations: violations,
-    },
+    summary,
     decision: {
-      status: passed && integrityRisk !== 'HIGH' ? 'SHORTLISTED' : 'PENDING',
+      status: suggestion.status,
       notes: ungraded
         ? `The code runner was unavailable, so the last saved code for ${ungraded} question(s) was not graded. The score may be too low.`
-        : passed
-          ? 'Automated benchmark passed. Ready for HR manager interview schedule.'
-          : 'Scored below passing threshold.',
+        : suggestion.notes,
       updatedBy: AUTO_EVALUATOR,
       updatedAt: endedAt,
     },
@@ -294,7 +362,7 @@ function finishExam(session: ExamSession) {
     action: 'EXAM_SUBMITTED',
     entityType: 'ExamSession',
     entityId: session.id,
-    details: `Submitted exam with score ${finalScore}/${maxScore} (${percentage}%), Trust score: ${trustScore}%`,
+    details: `Submitted exam with score ${finalScore}/${maxScore} (${percentage}%)${toMark ? `, ${toMark} written answers to mark` : ''}, Trust score: ${trustScore}%`,
     createdAt: endedAt,
   });
 
@@ -308,6 +376,7 @@ function finishExam(session: ExamSession) {
         assessmentTitle: assessment.title,
         score: finalScore,
         maxScore,
+        toMark,
         trustScore,
         violationsCount: violations,
       }),
@@ -331,11 +400,13 @@ const hideTest = (result: TestCaseResult): TestCaseResult =>
     : result;
 
 const isChoice = (submission: Submission) => submission.selectedOptionIds !== undefined;
+const isWrittenAnswer = (submission: Submission) => submission.writtenAnswer !== undefined;
 
 export const candidateSubmission = (submission: Submission): Submission => ({
   ...submission,
   // A score for a choice would let the candidate try each option until one is right.
-  ...(isChoice(submission) && { status: 'PENDING' as const, score: 0 }),
+  // Who marked a written answer, and with what, is for the hiring team.
+  ...((isChoice(submission) || isWrittenAnswer(submission)) && { status: 'PENDING' as const, score: 0, markedBy: undefined }),
   testCaseResults: submission.testCaseResults?.map(hideTest),
 });
 
@@ -368,11 +439,12 @@ export const candidateSession = (session: ExamSession): ExamSession => ({
 
 export const candidateAssessment = (assessment: Assessment): Assessment => ({
   ...assessment,
-  questions: assessment.questions.map((question) => {
+  questions: assessment.questions.map((question, i) => {
     const { correctOptionIds: _correct, explanation: _explanation, ...q } = question;
     return {
       ...q,
-      ...(isMcq(q) ? {} : { starterCode: starterCodeOf(question) }),
+      // The title of other questions is for staff, and can give the answer away.
+      ...(typeOfQuestion(q) === 'CODING' ? { starterCode: starterCodeOf(question) } : { title: `Question ${i + 1}` }),
       testCases: q.testCases.filter((tc) => !tc.hidden),
     };
   }),

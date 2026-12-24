@@ -103,6 +103,16 @@
   padding: 20px 200px 20px 24px;
 }
 
+.exam-written {
+  display: flex;
+  flex-direction: column;
+}
+
+.exam-written textarea {
+  flex: 1;
+  min-height: 260px;
+}
+
 .exam-editor-bar,
 .exam-console-bar {
   display: flex;
@@ -179,6 +189,13 @@
     -webkit-touch-callout: none;
   }
 
+  /* Without this, an iPhone may not let the candidate type here. */
+  .exam-options textarea {
+    user-select: text;
+    -webkit-user-select: text;
+    -webkit-touch-callout: default;
+  }
+
   .exam-screen button {
     min-height: 40px;
   }
@@ -188,6 +205,13 @@
 html:has(.exam-screen),
 body:has(.exam-screen) {
   overscroll-behavior: none;
+}
+
+/* This message would leave no room for the code while the keyboard is open. The one about the camera stays. */
+@media (pointer: coarse) and (max-height: 520px) {
+  .exam-notice[role='status'] {
+    position: static !important;
+  }
 }
 
 /* ---------------- Narrow screens, and phones held sideways ---------------- */
@@ -218,6 +242,13 @@ body:has(.exam-screen) {
 
   .exam-entry {
     padding: 28px 20px !important;
+  }
+
+  /* The whole exam code fits on the smallest phones. */
+  .exam-entry input {
+    padding-left: 38px !important;
+    padding-right: 6px !important;
+    letter-spacing: 0 !important;
   }
 
   .exam-check-grid {
@@ -330,10 +361,12 @@ body:has(.exam-screen) {
     margin-right: 0;
   }
 
+  /* Long lines continue on the next line, and the editor grows with the code where the browser can do that. */
   .exam-code {
     min-height: 300px;
-    white-space: pre;
-    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    field-sizing: content;
   }
 
   .exam-console {

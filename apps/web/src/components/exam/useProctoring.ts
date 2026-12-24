@@ -20,7 +20,7 @@ const MAX_TYPED_AT_ONCE = 80;
 const MESSAGES: Partial<Record<ProctoringEventType, string>> = {
   TAB_SWITCH: 'You left the exam tab. Please stay on this page until you finish.',
   WINDOW_BLUR: 'You moved to another window. Please stay on this page until you finish.',
-  COPY_PASTE_ATTEMPT: 'You can only copy, cut and paste your own code inside the editor.',
+  COPY_PASTE_ATTEMPT: 'You can only copy, cut and paste your own text inside the answer box.',
   DEVTOOLS_ATTEMPT: 'Developer tools are not allowed during the exam.',
   CAMERA_DISABLED: 'Your camera or microphone stopped. Please turn it back on.',
   NO_FACE: 'We cannot see your face. Please sit in front of the camera with enough light.',

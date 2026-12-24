@@ -303,6 +303,11 @@ export default function Home() {
                   await api.assignCandidates(asmId, cIds);
                   loadData();
                 }}
+                onSendAgain={async (cIds) => {
+                  const result = await api.sendInvitationsAgain(cIds);
+                  await loadData();
+                  return result;
+                }}
                 onSelectCandidateReport={handleSelectCandidateReport}
                 onLaunchExamCode={handleLaunchExamCode}
               />
@@ -348,6 +353,18 @@ export default function Home() {
                     onUpdateDecision={async (candId, decision) => {
                       await api.updateDecision(candId, decision);
                       loadData();
+                    }}
+                    onMark={async (candId, questionId, score) => {
+                      const { submission, summary, decision } = await api.markAnswer(candId, questionId, score);
+                      const report = {
+                        ...currentReport,
+                        summary,
+                        decision,
+                        session: { ...currentReport.session, submissions: { ...currentReport.session.submissions, [questionId]: submission } },
+                      };
+                      setCurrentReport(report);
+                      loadData();
+                      return report;
                     }}
                   />
                 ) : (

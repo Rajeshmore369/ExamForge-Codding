@@ -129,6 +129,7 @@ export const emails = {
     assessmentTitle: string;
     score: number;
     maxScore: number;
+    toMark: number;
     trustScore: number;
     violationsCount: number;
   }): Content => ({
@@ -139,7 +140,7 @@ export const emails = {
       data.companyName,
       paragraph(html`${data.candidateName} has finished <strong>${data.assessmentTitle}</strong>.`),
       paragraph(
-        html`Score: <strong>${data.score} of ${data.maxScore}</strong><br>Trust score: <strong>${data.trustScore}%</strong><br>Proctoring events: <strong>${data.violationsCount}</strong>`,
+        html`${data.toMark ? `Score before ${data.toMark} written answers are marked` : 'Score'}: <strong>${data.score} of ${data.maxScore}</strong><br>Trust score: <strong>${data.trustScore}%</strong><br>Proctoring events: <strong>${data.violationsCount}</strong>`,
       ),
       paragraph(html`Camera pictures are deleted 1 day after they are taken, so review them soon.`),
       button('Open the report'),
@@ -152,19 +153,20 @@ let queue: Promise<void> = Promise.resolve();
 
 /**
  * Sends an email in the background, one at a time to stay within Resend's rate limit. The audit log says whether
- * Resend accepted it. An email still waiting when the API crashes is not sent.
+ * Resend accepted it, and so does `onResult`. An email still waiting when the API crashes is not sent.
  */
-export function sendEmail(to: Recipient, content: Content) {
-  queue = queue.then(() => sendAndRecord(to, content)).catch((err) => console.error('An email could not be handled:', err));
+export function sendEmail(to: Recipient, content: Content, onResult?: (problem: string | undefined) => void) {
+  queue = queue.then(() => sendAndRecord(to, content, onResult)).catch((err) => console.error('An email could not be handled:', err));
 }
 
 /** Resolves when nothing is waiting to be sent. */
 export const emailsSent = () => queue;
 
-async function sendAndRecord(to: Recipient, content: Content) {
+async function sendAndRecord(to: Recipient, content: Content, onResult?: (problem: string | undefined) => void) {
   // A code must work before a candidate gets it.
   await db.save();
   const problem = await deliver(to.email, content);
+  onResult?.(problem);
   db.addAuditLog({
     companyId: to.companyId,
     userName: 'Email service',
@@ -175,6 +177,16 @@ async function sendAndRecord(to: Recipient, content: Content) {
     createdAt: new Date().toISOString(),
   });
   await db.save();
+}
+
+/** The refusals that staff can solve, in words. Trying again at once does not help with these. */
+function knownReason(status: number, answer: string): string | undefined {
+  if (answer.includes('daily_quota_exceeded')) return 'the daily email limit of Resend is used up. It starts again at midnight UTC (5:30 AM in India)';
+  if (answer.includes('monthly_quota_exceeded')) return 'the monthly email limit of Resend is used up';
+  if (status === 401) return 'Resend does not accept the API key';
+  if (status === 403 && /testing emails/i.test(answer)) return "Resend's test sender reaches only your own address. Use a sender on your own domain";
+  if (status === 403 && /domain is not verified/i.test(answer)) return 'the domain of the sender address is not verified in Resend';
+  return undefined;
 }
 
 /** Returns why the email was not sent, or undefined when Resend accepted it. */
@@ -206,9 +218,11 @@ async function deliver(to: string, { kind, subject, html: body }: Content): Prom
     try {
       const res = await fetch(url, { ...request, signal: AbortSignal.timeout(TIMEOUT_MS) });
       if (res.ok) return undefined;
-      console.error(`Resend refused email ${kind} (${res.status}):`, (await res.text()).slice(0, 500));
-      problem = `the email provider refused it (${res.status})`;
-      canRetry = res.status === 429 || res.status >= 500;
+      const answer = await res.text();
+      console.error(`Resend refused email ${kind} (${res.status}):`, answer.slice(0, 500));
+      const reason = knownReason(res.status, answer);
+      problem = reason ?? `the email provider refused it (${res.status})`;
+      canRetry = !reason && (res.status === 429 || res.status >= 500);
       waitMs = Math.min(Number(res.headers.get('retry-after')) * 1000 || waitMs, LONGEST_WAIT_MS);
     } catch (err) {
       console.error(`Resend could not be reached for email ${kind}:`, err);

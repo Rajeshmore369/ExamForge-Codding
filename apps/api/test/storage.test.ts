@@ -131,7 +131,8 @@ test('everything staff can see is the same after a restart, and signing out last
   const hr = await signIn();
   const old = await signIn();
   await call('/auth/logout', {}, old);
-  const pages = ['/jobs', '/candidates', '/assessments', '/audit-logs', '/company/stats', '/company/users', '/reports/candidates/cand_4'];
+  const pages = ['/jobs', '/candidates', '/assessments', '/audit-logs', '/company/stats', '/company/users', '/reports/candidates/cand_4', '/question-bank'];
+  await call('/question-bank/import', { topic: 'Kept', questions: [{ type: 'WRITTEN', description: 'Why?' }] }, hr);
   const first = await begin(hr, 'cand_5');
   await begin(hr, 'cand_5');
   const job = (await call('/jobs', { title: 'Short-lived' }, hr)).body.data;
@@ -140,6 +141,7 @@ test('everything staff can see is the same after a restart, and signing out last
   await restart();
   const now = await Promise.all(pages.map((p) => read(p, hr)));
   now.forEach((page, i) => assert.deepEqual(page.body, before[i].body, pages[i]));
+  assert.equal(now.at(-1)!.body.data.questions[0].topic, 'Kept');
   assert.equal((await read('/auth/me', old)).status, 401);
   assert.equal((await call('/exam/authenticate', { secretCode: first.secretCode })).status, 404);
 });

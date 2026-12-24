@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, Clock, Award, Layers, ChevronDown, ChevronUp, Trash2, BookOpen, X } from 'lucide-react';
-import { Assessment, isMcq, Job, NewAssessment, NewQuestion, QuestionBank } from '@platform/shared';
+import { Assessment, isMcq, isWritten, Job, NewAssessment, NewQuestion, QuestionBank } from '@platform/shared';
 import { api } from '../../lib/api';
-import { InlineCode, QuestionText } from '../QuestionText';
+import { QuestionText } from '../QuestionText';
 import { QuestionBankModal } from './QuestionBankModal';
 import { QuestionFormModal } from './QuestionFormModal';
-import { errorText, FormError, TypeBadge } from './studioForm';
+import { countTypes, errorText, FormError, TypeBadge } from './studioForm';
 
 interface AssessmentsViewProps {
   assessments: Assessment[];
@@ -62,9 +62,11 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [bank, setBank] = useState<QuestionBank>({ questions: [], templates: [] });
-  useEffect(() => {
-    api.getQuestionBank().then(setBank, () => setError('The question bank could not be loaded. Reload the page to try again.'));
-  }, []);
+  const loadBank = useCallback(
+    () => api.getQuestionBank().then(setBank, () => setError('The question bank could not be loaded. Reload the page to try again.')),
+    [],
+  );
+  useEffect(() => void loadBank(), [loadBank]);
   const template = bank.templates.find((t) => t.id === templateId);
 
   const currentAsm = assessments.find((a) => a.id === selectedAsmId) || assessments[0];
@@ -147,7 +149,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
             </span>
           </div>
           <p style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 2 }}>
-            Build tests from multiple choice and coding questions. Write your own, or start from the question bank.
+            Build tests from multiple choice, written and coding questions. Write your own, or start from the question bank.
           </p>
         </div>
 
@@ -230,7 +232,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                 </div>
                 <h3 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>{asm.title}</h3>
                 <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.3 }}>
-                  {asm.questions.filter(isMcq).length} MCQ, {asm.questions.filter((q) => !isMcq(q)).length} coding
+                  {countTypes(asm.questions)}
                 </p>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Needed to pass</span>
@@ -271,7 +273,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                     <Award size={13} color="var(--accent-success)" /> {currentAsm.passingScore}% passing score
                   </span>
                   <span style={{ fontSize: 14, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <Layers size={13} color="var(--accent-indigo)" /> {currentAsm.questions.filter(isMcq).length} MCQ, {currentAsm.questions.filter((q) => !isMcq(q)).length} coding
+                    <Layers size={13} color="var(--accent-indigo)" /> {countTypes(currentAsm.questions)}
                   </span>
                 </div>
                 <AllowPhones checked={currentAsm.phonesAllowed !== false} disabled={savingPhones} onChange={(allowed) => void handleSetPhones(allowed)} />
@@ -324,7 +326,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                   Questions ({currentAsm.questions.length})
                 </span>
                 {currentAsm.questions.length === 0 && (
-                  <span style={{ fontSize: 14, color: 'var(--accent-warning)' }}>No questions yet. Add an MCQ or a coding question, or choose some from the bank.</span>
+                  <span style={{ fontSize: 14, color: 'var(--accent-warning)' }}>No questions yet. Add an MCQ, a written or a coding question, or choose some from the bank.</span>
                 )}
               </div>
 
@@ -378,7 +380,7 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                         <div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                             <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>{q.title}</span>
-                            <TypeBadge mcq={isMcq(q)} />
+                            <TypeBadge question={q} />
                             <span
                               style={{
                                 fontSize: 12,
@@ -415,6 +417,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
                             {isMcq(q)
                               ? `${q.options?.length ?? 0} options, ${q.multipleAnswers ? `${q.correctOptionIds?.length} correct answers` : 'one correct answer'}`
+                              : isWritten(q)
+                              ? 'Your team marks the answers'
                               : `${publicCount} test cases shown to the candidate, ${hiddenCount} hidden`}
                           </div>
                         </div>
@@ -520,8 +524,8 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                                     border: `1px solid ${correct ? 'var(--accent-success)' : 'var(--border-color)'}`,
                                   }}
                                 >
-                                  <span style={{ whiteSpace: 'pre-wrap' }}>
-                                    {String.fromCharCode(65 + i)}. <InlineCode text={option.text} />
+                                  <span style={{ display: 'flex', gap: 6, minWidth: 0 }}>
+                                    {String.fromCharCode(65 + i)}. <QuestionText text={option.text} />
                                   </span>
                                   {correct && <strong style={{ color: 'var(--accent-success)' }}>Correct</strong>}
                                 </div>
@@ -531,6 +535,15 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
                               <p style={{ marginTop: 8, color: 'var(--text-secondary)' }}>Explanation: {q.explanation}</p>
                             )}
                           </div>
+                        ) : isWritten(q) ? (
+                          q.explanation && (
+                            <div style={{ fontSize: 14, color: 'var(--text-primary)' }}>
+                              <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }}>
+                                Model answer (only your team sees it)
+                              </h4>
+                              <QuestionText text={q.explanation} />
+                            </div>
+                          )
                         ) : (
                         <div>
                           <h4 style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
@@ -571,11 +584,20 @@ export const AssessmentsView: React.FC<AssessmentsViewProps> = ({
         ) : null}
       </div>
 
-      {showQuestionBankDrawer && currentAsm && (
+      {showQuestionBankDrawer && (
         <QuestionBankModal
           questions={bank.questions}
-          assessmentTitle={currentAsm.title}
+          assessmentTitle={currentAsm?.title}
           onAdd={(ids) => onAddFromBank(currentAsm.id, ids)}
+          onImport={async (data) => {
+            const result = await api.importQuestions(data);
+            await loadBank();
+            return result;
+          }}
+          onDelete={async (ids) => {
+            await api.deleteBankQuestions(ids);
+            await loadBank();
+          }}
           onClose={() => setShowQuestionBankDrawer(false)}
         />
       )}
